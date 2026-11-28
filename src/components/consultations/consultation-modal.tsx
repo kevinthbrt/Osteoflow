@@ -159,10 +159,11 @@ export function ConsultationModal({ consultationId, onClose, onOpenInvoice }: Pr
                     <CardContent className="space-y-4">
                       {(consultation.anamnesis || consultation.anamnesis_sections) && (
                         <div>
-                          <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1.5">Anamnèse</h4>
                           <AnamnesisDisplay
+                            heading={<h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1.5">Anamnèse</h4>}
                             anamnesis={consultation.anamnesis}
                             anamnesisSections={consultation.anamnesis_sections}
+                            anamnesisSummary={consultation.anamnesis_summary}
                             reason={consultation.reason}
                           />
                         </div>

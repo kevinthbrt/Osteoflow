@@ -19,6 +19,17 @@ export interface ChangelogEntry {
  */
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.24.0',
+    date: '2026-11-28',
+    title: 'Votre anamnèse relue en un coup d’œil',
+    changes: [
+      { type: 'feature', text: "Nouvelle vue « Synthèse » de l’anamnèse : un interrupteur « Détaillé / Synthèse » à côté du titre Anamnèse, en consultation comme sur les séances passées. Votre choix est retenu : MyOsteoflow s’ouvre ensuite toujours dans la vue que vous préférez." },
+      { type: 'feature', text: "La synthèse rassemble le résumé de la dictée en une phrase, les drapeaux rouges bien en vue, les points clés de la douleur (localisation, intensité, type, irradiations), chaque rubrique sur une ligne, et la liste de ce qui n’a pas été abordé : pratique pour vérifier qu’il ne manque rien avant de passer à l’examen." },
+      { type: 'feature', text: "Double vérification des drapeaux rouges : même quand l’IA n’en signale aucun, la synthèse relève dans le reste de l’anamnèse les éléments qui peuvent en évoquer un (douleur nocturne, amaigrissement, fièvre, antécédent de cancer…) et vous les montre « À vérifier »." },
+      { type: 'improvement', text: "La synthèse ne consomme aucune requête IA : elle est calculée sur votre ordinateur, s’affiche instantanément et fonctionne aussi hors connexion et sur vos anciennes consultations. Le résumé en une phrase est conservé pour les nouvelles séances." },
+    ],
+  },
+  {
     version: '1.23.0',
     date: '2026-11-10',
     title: 'Vous venez d’OsteoTools ? Tout votre cabinet en un import',

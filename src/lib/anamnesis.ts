@@ -7,7 +7,7 @@ import type { AnamnesisSection } from '@/components/consultations/anamnesis-reco
  * passées — sans risque de divergence avec les cartes affichées.
  */
 
-const SECTION_HEADINGS: Record<string, string> = {
+export const SECTION_HEADINGS: Record<string, string> = {
   history: 'Histoire de la maladie',
   pain: 'Caractéristiques de la douleur',
   modulating: 'Facteurs modulants',
