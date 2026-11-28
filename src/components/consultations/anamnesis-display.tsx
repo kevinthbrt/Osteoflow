@@ -13,6 +13,8 @@ interface AnamnesisDisplayProps {
   /** JSON sérialisé des sections structurées par l'IA (colonne anamnesis_sections). */
   anamnesisSections?: string | null
   reason?: string
+  /** Phrase de synthèse IA (colonne anamnesis_summary), affichée en tête de la vue Synthèse. */
+  anamnesisSummary?: string | null
   /** Titre affiché sur la même ligne que le sélecteur Détaillé / Synthèse. */
   heading?: ReactNode
 }
@@ -33,7 +35,7 @@ function parseSections(json?: string | null): AnamnesisSection[] | null {
  * Le praticien peut basculer vers une vue « Synthèse » (choix mémorisé).
  * Lecture seule : utilisé sur les consultations passées / déjà enregistrées.
  */
-export function AnamnesisDisplay({ anamnesis, anamnesisSections, reason, heading }: AnamnesisDisplayProps) {
+export function AnamnesisDisplay({ anamnesis, anamnesisSections, anamnesisSummary, reason, heading }: AnamnesisDisplayProps) {
   const [mode, setMode] = useAnamnesisViewMode()
   const sections = useMemo(() => parseSections(anamnesisSections), [anamnesisSections])
   // Texte libre issu de cartes (format de sectionsToMarkdown) : la synthèse reste possible.
@@ -51,7 +53,7 @@ export function AnamnesisDisplay({ anamnesis, anamnesisSections, reason, heading
 
   let body: ReactNode
   if (summarySections && mode === 'summary') {
-    body = <AnamnesisSummary reason={reason} sections={summarySections} />
+    body = <AnamnesisSummary reason={reason} sections={summarySections} sentence={anamnesisSummary} />
   } else if (sections) {
     body = <AnamnesisCards reason={reason} sections={sections} onEdit={() => {}} disabled />
   } else {

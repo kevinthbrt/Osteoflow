@@ -194,6 +194,9 @@ export function ConsultationForm({
   // Vue Détaillé / Synthèse choisie par le praticien (mémorisée sur le poste).
   const [anamnesisViewMode, setAnamnesisViewMode] = useAnamnesisViewMode()
   const anamnesisCardSectionsRef = useRef(anamnesisCardSections)
+  // Phrase de synthèse renvoyée par l'IA avec les cartes (vue Synthèse).
+  const [anamnesisSummaryText, setAnamnesisSummaryText] = useState<string | null>(consultation?.anamnesis_summary || null)
+  const anamnesisSummaryTextRef = useRef(anamnesisSummaryText)
   // Carte « Hypothèses cliniques » — persistée avec la consultation (payload IA + réponses).
   const initialHypotheses = (() => {
     if (!consultation?.clinical_hypotheses) return { payload: null as HypothesesPayload | null, state: undefined as HypothesesState | undefined }
@@ -328,6 +331,7 @@ export function ConsultationForm({
 
   useEffect(() => { paymentsRef.current = payments }, [payments])
   useEffect(() => { anamnesisCardSectionsRef.current = anamnesisCardSections }, [anamnesisCardSections])
+  useEffect(() => { anamnesisSummaryTextRef.current = anamnesisSummaryText }, [anamnesisSummaryText])
   useEffect(() => { hypothesesRef.current = hypotheses }, [hypotheses])
   useEffect(() => { hypothesesStateRef.current = hypothesesState }, [hypothesesState])
 
@@ -357,7 +361,7 @@ export function ConsultationForm({
       // La requête doit aboutir même si la page change juste après
       keepalive: true,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...values, payments: paymentsRef.current, anamnesis_sections: anamnesisCardSectionsRef.current ? JSON.stringify(anamnesisCardSectionsRef.current) : undefined, clinical_hypotheses: hypothesesRef.current ? JSON.stringify({ payload: hypothesesRef.current, state: hypothesesStateRef.current }) : undefined }),
+      body: JSON.stringify({ ...values, payments: paymentsRef.current, anamnesis_sections: anamnesisCardSectionsRef.current ? JSON.stringify(anamnesisCardSectionsRef.current) : undefined, anamnesis_summary: anamnesisSummaryTextRef.current ?? undefined, clinical_hypotheses: hypothesesRef.current ? JSON.stringify({ payload: hypothesesRef.current, state: hypothesesStateRef.current }) : undefined }),
     })
       .then((response) => {
         // Validée entre-temps : la barre n'a plus rien à signaler.
@@ -426,6 +430,9 @@ export function ConsultationForm({
                 if (draft.reason) setAnamnesisCardReason(draft.reason)
               }
             } catch { /* ignore malformed sections */ }
+          }
+          if (typeof draft.anamnesis_summary === 'string' && draft.anamnesis_summary) {
+            setAnamnesisSummaryText(draft.anamnesis_summary)
           }
           if (draft.clinical_hypotheses) {
             try {
@@ -601,6 +608,7 @@ export function ConsultationForm({
             reason: data.reason,
             anamnesis: data.anamnesis || null,
             anamnesis_sections: anamnesisCardSections ? JSON.stringify(anamnesisCardSections) : null,
+            anamnesis_summary: anamnesisCardSections ? anamnesisSummaryText : null,
             clinical_hypotheses: hypotheses ? JSON.stringify({ payload: hypotheses, state: hypothesesState }) : null,
             examination: data.examination || null,
             advice: data.advice || null,
@@ -778,6 +786,7 @@ export function ConsultationForm({
             reason: data.reason,
             anamnesis: data.anamnesis || null,
             anamnesis_sections: anamnesisCardSections ? JSON.stringify(anamnesisCardSections) : null,
+            anamnesis_summary: anamnesisCardSections ? anamnesisSummaryText : null,
             clinical_hypotheses: hypotheses ? JSON.stringify({ payload: hypotheses, state: hypothesesState }) : null,
             examination: data.examination || null,
             advice: data.advice || null,
@@ -1551,6 +1560,7 @@ export function ConsultationForm({
                   if (data.sections && data.sections.length > 0) {
                     setAnamnesisCardSections(data.sections)
                     setAnamnesisCardReason(data.reason)
+                    setAnamnesisSummaryText(data.summary ?? null)
                     // Texte dérivé des cartes (source unique) pour lettres/exports/recherche.
                     setValue('anamnesis', sectionsToMarkdown(data.sections), { shouldDirty: true })
                   } else if (data.anamnesis) {
@@ -1677,7 +1687,7 @@ export function ConsultationForm({
                 />
                 {anamnesisCardSections && anamnesisViewMode === 'summary' ? (
                   <div className="space-y-1.5">
-                    <AnamnesisSummary reason={anamnesisCardReason} sections={anamnesisCardSections} />
+                    <AnamnesisSummary reason={anamnesisCardReason} sections={anamnesisCardSections} sentence={anamnesisSummaryText} />
                     {!isLoading && (
                       <button
                         type="button"
@@ -2264,6 +2274,7 @@ export function ConsultationForm({
                           heading={<h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1">Anamnèse</h4>}
                           anamnesis={viewingConsultation.anamnesis}
                           anamnesisSections={viewingConsultation.anamnesis_sections}
+                          anamnesisSummary={viewingConsultation.anamnesis_summary}
                           reason={viewingConsultation.reason}
                         />
                       </div>

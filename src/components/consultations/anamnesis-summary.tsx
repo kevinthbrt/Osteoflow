@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
-import { AlertTriangle, CircleHelp, LayoutGrid, ListChecks, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, CircleHelp, LayoutGrid, ListChecks, MessageSquareQuote, ShieldCheck } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { buildAnamnesisSummary } from '@/lib/anamnesis-summary'
 import type { AnamnesisSection } from '@/components/consultations/anamnesis-recorder'
@@ -10,18 +10,33 @@ import type { AnamnesisViewMode } from '@/hooks/use-anamnesis-view-mode'
 interface AnamnesisSummaryProps {
   reason?: string
   sections: AnamnesisSection[]
+  /** Phrase de synthèse produite par l'IA avec les cartes (absente sur les anciennes consultations). */
+  sentence?: string | null
 }
 
 /**
  * Synthèse de l'anamnèse pour une relecture rapide : drapeaux rouges en tête,
  * faits saillants, puis chaque rubrique condensée sur une ligne. Lecture seule.
  */
-export function AnamnesisSummary({ reason, sections }: AnamnesisSummaryProps) {
+export function AnamnesisSummary({ reason, sections, sentence }: AnamnesisSummaryProps) {
   const summary = useMemo(() => buildAnamnesisSummary(sections, reason), [sections, reason])
   const { redFlags, redFlagHints, keyFacts, groups, notAddressed } = summary
 
+  const phrase = sentence?.trim()
+
   return (
     <div className="space-y-2.5 text-sm">
+      {/* Phrase de synthèse IA, prévue pour être relue au patient */}
+      {phrase && (
+        <figure className="rounded-lg border border-violet-200 bg-violet-50/60 px-3 py-2 dark:border-violet-800 dark:bg-violet-950/20">
+          <figcaption className="mb-0.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-violet-600 dark:text-violet-400">
+            <MessageSquareQuote className="h-3 w-3" />
+            En une phrase, à relire au patient
+          </figcaption>
+          <blockquote className="leading-snug text-violet-950 dark:text-violet-100">« {phrase.replace(/^«\s*|\s*»$/g, '')} »</blockquote>
+        </figure>
+      )}
+
       {/* Drapeaux rouges : toujours en premier */}
       {redFlags.status === 'present' ? (
         <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 dark:border-red-800 dark:bg-red-950/30">
@@ -62,9 +77,9 @@ export function AnamnesisSummary({ reason, sections }: AnamnesisSummaryProps) {
       )}
 
       {/* Motif + faits saillants */}
-      {(summary.reason || keyFacts.length > 0) && (
+      {((summary.reason && !phrase) || keyFacts.length > 0) && (
         <div className="space-y-1.5">
-          {summary.reason && (
+          {summary.reason && !phrase && (
             <p className="font-semibold leading-snug">🎯 {summary.reason}</p>
           )}
           {keyFacts.length > 0 && (

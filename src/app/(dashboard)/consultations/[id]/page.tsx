@@ -149,6 +149,7 @@ export default async function ConsultationPage({ params }: ConsultationPageProps
                     heading={<h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-2">Anamnèse</h4>}
                     anamnesis={consultation.anamnesis}
                     anamnesisSections={consultation.anamnesis_sections}
+                    anamnesisSummary={consultation.anamnesis_summary}
                     reason={consultation.reason}
                   />
                 </div>
