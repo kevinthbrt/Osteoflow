@@ -145,10 +145,8 @@ export default async function ConsultationPage({ params }: ConsultationPageProps
             <CardContent className="space-y-6">
               {(consultation.anamnesis || consultation.anamnesis_sections) && (
                 <div>
-                  <h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-2">
-                    Anamnèse
-                  </h4>
                   <AnamnesisDisplay
+                    heading={<h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-2">Anamnèse</h4>}
                     anamnesis={consultation.anamnesis}
                     anamnesisSections={consultation.anamnesis_sections}
                     reason={consultation.reason}

@@ -44,6 +44,8 @@ import { NeckPainTree } from '@/components/consultations/neck-pain-tree'
 import { AnamnesisRecorder, type AnamnesisSection } from '@/components/consultations/anamnesis-recorder'
 import { AnamnesisCards } from '@/components/consultations/anamnesis-cards'
 import { AnamnesisDisplay } from '@/components/consultations/anamnesis-display'
+import { AnamnesisSummary, AnamnesisViewToggle } from '@/components/consultations/anamnesis-summary'
+import { useAnamnesisViewMode } from '@/hooks/use-anamnesis-view-mode'
 import { HypothesesDisplay } from '@/components/consultations/hypotheses-display'
 import { sectionsToMarkdown } from '@/lib/anamnesis'
 import { HypothesesCard, type HypothesesState } from '@/components/consultations/hypotheses-card'
@@ -189,6 +191,8 @@ export function ConsultationForm({
     return null
   })
   const [anamnesisCardReason, setAnamnesisCardReason] = useState<string | undefined>(consultation?.reason || undefined)
+  // Vue Détaillé / Synthèse choisie par le praticien (mémorisée sur le poste).
+  const [anamnesisViewMode, setAnamnesisViewMode] = useAnamnesisViewMode()
   const anamnesisCardSectionsRef = useRef(anamnesisCardSections)
   // Carte « Hypothèses cliniques » — persistée avec la consultation (payload IA + réponses).
   const initialHypotheses = (() => {
@@ -1663,8 +1667,28 @@ export function ConsultationForm({
                 }}
               />
               <div id="sec-anamnese" className="space-y-2.5 scroll-mt-24">
-                <SectionHeading icon={FileText} title="Anamnèse" tone={SECTION_TONES.anamnese} />
-                {anamnesisCardSections ? (
+                <SectionHeading
+                  icon={FileText}
+                  title="Anamnèse"
+                  tone={SECTION_TONES.anamnese}
+                  action={anamnesisCardSections ? (
+                    <AnamnesisViewToggle mode={anamnesisViewMode} onChange={setAnamnesisViewMode} />
+                  ) : undefined}
+                />
+                {anamnesisCardSections && anamnesisViewMode === 'summary' ? (
+                  <div className="space-y-1.5">
+                    <AnamnesisSummary reason={anamnesisCardReason} sections={anamnesisCardSections} />
+                    {!isLoading && (
+                      <button
+                        type="button"
+                        onClick={() => setAnamnesisViewMode('detailed')}
+                        className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                      >
+                        Corriger dans la vue détaillée
+                      </button>
+                    )}
+                  </div>
+                ) : anamnesisCardSections ? (
                   <AnamnesisCards
                     reason={anamnesisCardReason}
                     sections={anamnesisCardSections}
@@ -2236,10 +2260,8 @@ export function ConsultationForm({
                   <div className="space-y-4 mt-2">
                     {(viewingConsultation.anamnesis || viewingConsultation.anamnesis_sections) && (
                       <div>
-                        <h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1">
-                          Anamnèse
-                        </h4>
                         <AnamnesisDisplay
+                          heading={<h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1">Anamnèse</h4>}
                           anamnesis={viewingConsultation.anamnesis}
                           anamnesisSections={viewingConsultation.anamnesis_sections}
                           reason={viewingConsultation.reason}
