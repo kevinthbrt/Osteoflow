@@ -53,3 +53,40 @@ export function useAnamnesisViewMode(): [AnamnesisViewMode, (mode: AnamnesisView
 
   return [mode, setMode]
 }
+
+const DISCOVERED_KEY = 'myosteoflow_seen_anamnesis_summary'
+const DISCOVERED_EVENT = 'osteoflow:anamnesis-summary-discovered'
+
+/**
+ * Pastille « Nouveau » sur l'option Synthèse : affichée tant que le praticien
+ * ne l'a jamais ouverte, puis masquée définitivement (sur toutes les instances).
+ */
+export function useAnamnesisSummaryDiscovered(): [boolean, () => void] {
+  // true au premier rendu : pas de pastille qui clignote avant lecture du stockage.
+  const [discovered, setDiscovered] = useState(true)
+
+  useEffect(() => {
+    const read = () => {
+      try {
+        setDiscovered(localStorage.getItem(DISCOVERED_KEY) === '1')
+      } catch {
+        setDiscovered(true)
+      }
+    }
+    read()
+    window.addEventListener(DISCOVERED_EVENT, read)
+    return () => window.removeEventListener(DISCOVERED_EVENT, read)
+  }, [])
+
+  const markDiscovered = useCallback(() => {
+    setDiscovered(true)
+    try {
+      localStorage.setItem(DISCOVERED_KEY, '1')
+    } catch {
+      // Stockage indisponible : la pastille reviendra au prochain lancement.
+    }
+    window.dispatchEvent(new Event(DISCOVERED_EVENT))
+  }, [])
+
+  return [discovered, markDiscovered]
+}

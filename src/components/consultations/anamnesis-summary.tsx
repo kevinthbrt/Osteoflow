@@ -1,11 +1,11 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { AlertTriangle, CircleHelp, LayoutGrid, ListChecks, MessageSquareQuote, ShieldCheck } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { buildAnamnesisSummary } from '@/lib/anamnesis-summary'
 import type { AnamnesisSection } from '@/components/consultations/anamnesis-recorder'
-import type { AnamnesisViewMode } from '@/hooks/use-anamnesis-view-mode'
+import { useAnamnesisSummaryDiscovered, type AnamnesisViewMode } from '@/hooks/use-anamnesis-view-mode'
 
 interface AnamnesisSummaryProps {
   reason?: string
@@ -130,6 +130,13 @@ interface AnamnesisViewToggleProps {
 
 /** Sélecteur « Détaillé / Synthèse » (choix mémorisé par useAnamnesisViewMode). */
 export function AnamnesisViewToggle({ mode, onChange, className }: AnamnesisViewToggleProps) {
+  const [discovered, markDiscovered] = useAnamnesisSummaryDiscovered()
+  // Déjà en Synthèse (choix mémorisé) : la nouveauté est connue.
+  useEffect(() => {
+    if (mode === 'summary' && !discovered) markDiscovered()
+  }, [mode, discovered, markDiscovered])
+  const showNewBadge = !discovered && mode !== 'summary'
+
   const options: { value: AnamnesisViewMode; label: string; icon: typeof LayoutGrid }[] = [
     { value: 'detailed', label: 'Détaillé', icon: LayoutGrid },
     { value: 'summary', label: 'Synthèse', icon: ListChecks },
@@ -138,7 +145,7 @@ export function AnamnesisViewToggle({ mode, onChange, className }: AnamnesisView
     <div
       role="radiogroup"
       aria-label="Affichage de l'anamnèse"
-      className={cn('inline-flex items-center rounded-md border bg-muted/50 p-0.5', className)}
+      className={cn('relative inline-flex items-center rounded-md border bg-muted/50 p-0.5', className)}
     >
       {options.map(({ value, label, icon: Icon }) => (
         <button
@@ -146,7 +153,11 @@ export function AnamnesisViewToggle({ mode, onChange, className }: AnamnesisView
           type="button"
           role="radio"
           aria-checked={mode === value}
-          onClick={() => onChange(value)}
+          onClick={() => {
+            if (value === 'summary') markDiscovered()
+            onChange(value)
+          }}
+          title={value === 'summary' && showNewBadge ? "Nouveau : l'anamnèse résumée en un coup d'œil" : undefined}
           className={cn(
             'inline-flex h-6 items-center gap-1 rounded px-2 text-xs font-medium transition-colors',
             mode === value
@@ -158,6 +169,17 @@ export function AnamnesisViewToggle({ mode, onChange, className }: AnamnesisView
           {label}
         </button>
       ))}
+      {showNewBadge && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -right-2 -top-2.5 flex items-center"
+        >
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-50" />
+          <span className="relative rounded-full bg-blue-600 px-1.5 py-px text-[9px] font-semibold uppercase leading-tight tracking-wide text-white shadow-sm">
+            Nouveau
+          </span>
+        </span>
+      )}
     </div>
   )
 }
