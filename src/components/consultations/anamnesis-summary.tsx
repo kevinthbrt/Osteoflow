@@ -26,12 +26,12 @@ export function AnamnesisSummary({ reason, sections, sentence }: AnamnesisSummar
 
   return (
     <div className="space-y-2.5 text-sm">
-      {/* Phrase de synthèse IA, prévue pour être relue au patient */}
+      {/* Phrase de synthèse IA */}
       {phrase && (
         <figure className="rounded-lg border border-violet-200 bg-violet-50/60 px-3 py-2 dark:border-violet-800 dark:bg-violet-950/20">
           <figcaption className="mb-0.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-violet-600 dark:text-violet-400">
             <MessageSquareQuote className="h-3 w-3" />
-            En une phrase, à relire au patient
+            En une phrase
           </figcaption>
           <blockquote className="leading-snug text-violet-950 dark:text-violet-100">« {phrase.replace(/^«\s*|\s*»$/g, '')} »</blockquote>
         </figure>
