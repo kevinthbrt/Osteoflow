@@ -59,6 +59,7 @@ import { TestsSuggestionsPanel } from '@/components/consultations/tests-suggesti
 import { OrthoTestsPickerDialog } from '@/components/consultations/ortho-tests-picker-dialog'
 import { PhoneTransferDialog } from '@/components/consultations/phone-transfer-dialog'
 import { FilePreviewDialog, isPreviewableImage, openPendingFile } from '@/components/consultations/file-preview-dialog'
+import { AttachmentRenameButton } from '@/components/consultations/attachment-name-editor'
 import { useEntitlements } from '@/hooks/use-entitlements'
 import { SessionControls, type DraftStatus } from '@/components/consultations/session-bar'
 import { AtMentionDropdown } from '@/components/consultations/at-mention-dropdown'
@@ -154,6 +155,11 @@ export function ConsultationForm({
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
   const [showPhoneTransfer, setShowPhoneTransfer] = useState(false)
   const [previewFile, setPreviewFile] = useState<File | null>(null)
+  // Pièce jointe en cours de renommage : « e:<id> » (enregistrée) ou « p:<index> » (en attente).
+  const [renaming, setRenaming] = useState<string | null>(null)
+  // Fichiers en attente déjà copiés dans le brouillon : fichier → identifiant sur le disque.
+  const draftFileIdsRef = useRef(new Map<File, string>())
+  const pendingFilesRef = useRef<File[]>([])
   const [existingAttachments, setExistingAttachments] = useState<ConsultationAttachment[]>([])
   const [isDragging, setIsDragging] = useState(false)
   const router = useRouter()
@@ -337,6 +343,7 @@ export function ConsultationForm({
   }, [])
 
   useEffect(() => { paymentsRef.current = payments }, [payments])
+  useEffect(() => { pendingFilesRef.current = pendingFiles }, [pendingFiles])
   useEffect(() => { anamnesisCardSectionsRef.current = anamnesisCardSections }, [anamnesisCardSections])
   useEffect(() => { anamnesisSummaryTextRef.current = anamnesisSummaryText }, [anamnesisSummaryText])
   useEffect(() => { hypothesesRef.current = hypotheses }, [hypotheses])
@@ -385,7 +392,7 @@ export function ConsultationForm({
       // La requête doit aboutir même si la page change juste après
       keepalive: true,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...values, payments: paymentsRef.current, anamnesis_sections: anamnesisCardSectionsRef.current ? JSON.stringify(anamnesisCardSectionsRef.current) : undefined, anamnesis_summary: anamnesisSummaryTextRef.current ?? undefined, clinical_hypotheses: hypothesesRef.current ? JSON.stringify({ payload: hypothesesRef.current, state: hypothesesStateRef.current }) : undefined }),
+      body: JSON.stringify({ ...values, payments: paymentsRef.current, anamnesis_sections: anamnesisCardSectionsRef.current ? JSON.stringify(anamnesisCardSectionsRef.current) : undefined, anamnesis_summary: anamnesisSummaryTextRef.current ?? undefined, clinical_hypotheses: hypothesesRef.current ? JSON.stringify({ payload: hypothesesRef.current, state: hypothesesStateRef.current }) : undefined, pending_attachments: pendingFilesRef.current.length }),
     })
       .then((response) => {
         // Validée entre-temps : la barre n'a plus rien à signaler.
@@ -468,6 +475,7 @@ export function ConsultationForm({
               }
             } catch { /* ignore malformed hypotheses */ }
           }
+          void restoreDraftFiles()
           if (!auto) toast({ title: 'Brouillon restauré', description: 'La consultation a été restaurée depuis votre dernière session.' })
         })
         .catch(() => {})
@@ -577,23 +585,110 @@ export function ConsultationForm({
     }
   }
 
+  // Pièces jointes en attente : en création de séance, chacune est aussi copiée
+  // dans le brouillon, pour survivre à un verrouillage ou une fermeture de l'app.
+  const draftFilesUrl = (extra = '') =>
+    `/api/consultation/draft-files?patientId=${encodeURIComponent(currentPatient.id)}${extra}`
+
+  const addPendingFiles = (files: File[]) => {
+    if (files.length === 0) return
+    setPendingFiles((prev) => [...prev, ...files])
+    if (mode !== 'create') return
+    void (async () => {
+      const headers = await localApiHeaders()
+      for (const file of files) {
+        try {
+          const res = await fetch(
+            draftFilesUrl(`&name=${encodeURIComponent(file.name)}&type=${encodeURIComponent(file.type || 'application/octet-stream')}`),
+            { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...headers }, body: file },
+          )
+          if (res.ok) {
+            const { file: meta } = await res.json()
+            draftFileIdsRef.current.set(file, meta.id)
+          }
+        } catch { /* reste en mémoire : enregistré à la validation */ }
+      }
+      saveDraftNow()
+    })()
+  }
+
+  const restoreDraftFiles = async () => {
+    try {
+      const headers = await localApiHeaders()
+      const res = await fetch(draftFilesUrl(), { headers, cache: 'no-store' })
+      if (!res.ok) return
+      const { files } = (await res.json()) as { files: { id: string; name: string; type: string }[] }
+      if (!files?.length) return
+      const restored: File[] = []
+      const ids = new Map<File, string>()
+      for (const meta of files) {
+        const r = await fetch(draftFilesUrl(`&id=${meta.id}`), { headers, cache: 'no-store' })
+        if (!r.ok) continue
+        const file = new File([await r.blob()], meta.name, { type: meta.type })
+        restored.push(file)
+        ids.set(file, meta.id)
+      }
+      draftFileIdsRef.current = ids
+      setPendingFiles(restored)
+    } catch { /* brouillon sans pièce jointe lisible */ }
+  }
+
   const handleFileDrop = (e: React.DragEvent) => {
     e.preventDefault()
     setIsDragging(false)
-    const files = Array.from(e.dataTransfer.files)
-    setPendingFiles((prev) => [...prev, ...files])
+    addPendingFiles(Array.from(e.dataTransfer.files))
   }
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      const files = Array.from(e.target.files)
-      setPendingFiles((prev) => [...prev, ...files])
-    }
+    if (e.target.files) addPendingFiles(Array.from(e.target.files))
     e.target.value = ''
   }
 
   const removePendingFile = (index: number) => {
+    const file = pendingFiles[index]
     setPendingFiles((prev) => prev.filter((_, i) => i !== index))
+    const id = file && draftFileIdsRef.current.get(file)
+    if (id) {
+      draftFileIdsRef.current.delete(file)
+      void localApiHeaders().then((headers) =>
+        fetch(draftFilesUrl(`&id=${id}`), { method: 'DELETE', headers }).catch(() => {}),
+      )
+    }
+  }
+
+  const renamePendingFile = (index: number, name: string) => {
+    const file = pendingFiles[index]
+    if (!file) return
+    const renamed = new File([file], name, { type: file.type, lastModified: file.lastModified })
+    setPendingFiles((prev) => prev.map((f, i) => (i === index ? renamed : f)))
+    const id = draftFileIdsRef.current.get(file)
+    if (id) {
+      draftFileIdsRef.current.delete(file)
+      draftFileIdsRef.current.set(renamed, id)
+      void localApiHeaders().then((headers) =>
+        fetch(draftFilesUrl(`&id=${id}`), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({ name }),
+        }).catch(() => {}),
+      )
+    }
+  }
+
+  const renameExistingAttachment = async (attachmentId: string, name: string) => {
+    const previous = existingAttachments
+    setExistingAttachments((prev) => prev.map((a) => (a.id === attachmentId ? { ...a, original_name: name } : a)))
+    try {
+      const res = await fetch(`/api/attachments/${attachmentId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...(await localApiHeaders()) },
+        body: JSON.stringify({ name }),
+      })
+      if (!res.ok) throw new Error()
+    } catch {
+      setExistingAttachments(previous)
+      toast({ variant: 'destructive', title: 'Renommage impossible', description: 'Le fichier garde son nom précédent.' })
+    }
   }
 
   const formatFileSize = (bytes: number) => {
@@ -1030,6 +1125,7 @@ export function ConsultationForm({
         >
           <Smartphone className="h-4 w-4" />
           Depuis le téléphone
+          <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">Bêta</span>
         </Button>
 
         {existingAttachments.length > 0 && (
@@ -1038,7 +1134,8 @@ export function ConsultationForm({
             {existingAttachments.map((att) => {
               const Icon = getFileIcon(att.original_name)
               return (
-                <div key={att.id} className="flex items-center justify-between rounded-lg border p-2.5">
+                <div key={att.id} className="flex items-center justify-between gap-1 rounded-lg border p-2.5">
+                  {renaming !== `e:${att.id}` && (
                   <a
                     href={`/api/attachments/${att.id}`}
                     target="_blank"
@@ -1051,9 +1148,18 @@ export function ConsultationForm({
                       <span className="text-xs text-muted-foreground flex-shrink-0">{formatFileSize(att.file_size)}</span>
                     )}
                   </a>
+                  )}
+                  <AttachmentRenameButton
+                    name={att.original_name}
+                    editing={renaming === `e:${att.id}`}
+                    onEditingChange={(on) => setRenaming(on ? `e:${att.id}` : null)}
+                    onRename={(name) => void renameExistingAttachment(att.id, name)}
+                  />
+                  {renaming !== `e:${att.id}` && (
                   <Button type="button" variant="ghost" size="icon" className="flex-shrink-0 h-8 w-8" onClick={() => handleDeleteAttachment(att.id)}>
                     <Trash2 className="h-4 w-4 text-destructive" />
                   </Button>
+                  )}
                 </div>
               )
             })}
@@ -1066,7 +1172,8 @@ export function ConsultationForm({
             {pendingFiles.map((file, index) => {
               const Icon = getFileIcon(file.name)
               return (
-                <div key={`${file.name}-${index}`} className="flex items-center justify-between rounded-lg border border-dashed p-2.5">
+                <div key={`${file.name}-${index}`} className="flex items-center justify-between gap-1 rounded-lg border border-dashed p-2.5">
+                  {renaming !== `p:${index}` && (
                   <button
                     type="button"
                     title="Voir le document"
@@ -1077,9 +1184,18 @@ export function ConsultationForm({
                     <span className="text-sm truncate">{file.name}</span>
                     <span className="text-xs text-muted-foreground flex-shrink-0">{formatFileSize(file.size)}</span>
                   </button>
-                  <Button type="button" variant="ghost" size="icon" className="flex-shrink-0 h-8 w-8" onClick={() => removePendingFile(index)}>
+                  )}
+                  <AttachmentRenameButton
+                    name={file.name}
+                    editing={renaming === `p:${index}`}
+                    onEditingChange={(on) => setRenaming(on ? `p:${index}` : null)}
+                    onRename={(name) => renamePendingFile(index, name)}
+                  />
+                  {renaming !== `p:${index}` && (
+                  <Button type="button" variant="ghost" size="icon" className="flex-shrink-0 h-8 w-8" title="Retirer" onClick={() => removePendingFile(index)}>
                     <X className="h-4 w-4" />
                   </Button>
+                  )}
                 </div>
               )
             })}
@@ -2044,7 +2160,7 @@ export function ConsultationForm({
       <PhoneTransferDialog
         open={showPhoneTransfer}
         onClose={() => setShowPhoneTransfer(false)}
-        onFiles={(files) => setPendingFiles((prev) => [...prev, ...files])}
+        onFiles={addPendingFiles}
       />
       <OrthoTestsPickerDialog
         open={showOrthoTestsPicker}

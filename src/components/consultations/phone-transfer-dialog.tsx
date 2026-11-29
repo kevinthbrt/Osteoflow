@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { CheckCircle2, Loader2, RefreshCw, ShieldCheck, Smartphone, Wifi } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, ShieldCheck, Smartphone, Wifi } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -213,6 +213,15 @@ export function PhoneTransferDialog({ open, onClose, onFiles }: PhoneTransferDia
               </p>
             </div>
           )}
+
+          <div className="w-full flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+            <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+            <p>
+              <span className="font-semibold">Fonction nouvelle, en test.</span> Il peut y avoir des bugs.
+              Si quelque chose ne fonctionne pas, merci de nous le signaler avec le bouton d&apos;aide
+              en bas à droite : vos retours nous permettent de la corriger rapidement.
+            </p>
+          </div>
 
           <div className="w-full space-y-1.5 rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">
             <p className="flex gap-2"><Wifi className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />Le téléphone doit être connecté au même Wi-Fi que cet ordinateur.</p>

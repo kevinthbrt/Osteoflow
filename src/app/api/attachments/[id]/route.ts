@@ -5,6 +5,8 @@
 import { NextResponse } from 'next/server'
 import { getAppDataDir } from '@/lib/database/connection'
 import { createLocalClient } from '@/lib/database/query-builder'
+import { checkLocalApiToken } from '@/lib/local-api-auth'
+import { sanitizeFileName } from '@/lib/draft-files'
 import path from 'path'
 import fs from 'fs'
 
@@ -113,5 +115,33 @@ export async function DELETE(
   } catch (error) {
     console.error('Error deleting attachment:', error)
     return NextResponse.json({ error: 'Failed to delete' }, { status: 500 })
+  }
+}
+
+/** Renomme une pièce jointe (nom affiché uniquement : le fichier sur le disque ne bouge pas). */
+export async function PATCH(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const authError = checkLocalApiToken(request)
+  if (authError) return authError
+  try {
+    const { id } = await params
+    const { name } = (await request.json().catch(() => ({}))) as { name?: string }
+    const originalName = sanitizeFileName(name, '')
+    if (!originalName) return NextResponse.json({ error: 'Nom requis' }, { status: 400 })
+
+    const client = createLocalClient()
+    const { data: attachment, error } = await client
+      .from('consultation_attachments')
+      .update({ original_name: originalName })
+      .eq('id', id)
+      .select()
+      .single()
+    if (error || !attachment) return NextResponse.json({ error: 'Pièce jointe introuvable' }, { status: 404 })
+    return NextResponse.json({ attachment })
+  } catch (error) {
+    console.error('Error renaming attachment:', error)
+    return NextResponse.json({ error: 'Failed to rename' }, { status: 500 })
   }
 }
