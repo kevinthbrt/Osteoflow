@@ -32,7 +32,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { Loader2, Plus, Trash2, Stethoscope, CreditCard, CalendarCheck, Clock, Eye, Pencil, Paperclip, Upload, FileText, Image, X, MapPin, GitBranch, Dumbbell, Sparkles, Brain, Activity, Lightbulb, Mail, Printer, Download, ArrowLeft, ArrowRight, CalendarClock, HeartPulse } from 'lucide-react'
+import { Loader2, Plus, Trash2, Stethoscope, CreditCard, CalendarCheck, Clock, Eye, Pencil, Paperclip, Upload, FileText, Image, X, MapPin, GitBranch, Dumbbell, Sparkles, Brain, Activity, Lightbulb, Mail, Printer, Download, ArrowLeft, ArrowRight, CalendarClock, HeartPulse, Smartphone } from 'lucide-react'
 import { generateInvoiceNumber, formatDateTime, formatDate, calculateAge, toLocalDateOnly, cn } from '@/lib/utils'
 import { getCurrencySymbol } from '@/lib/utils/currency'
 import { paymentMethodLabels } from '@/lib/validations/invoice'
@@ -57,6 +57,7 @@ import { AiExerciseGenerationDialog } from '@/components/exercises/ai-exercise-g
 import { PatientPrescriptionsListDialog } from '@/components/exercises/patient-prescriptions-list-dialog'
 import { TestsSuggestionsPanel } from '@/components/consultations/tests-suggestions-panel'
 import { OrthoTestsPickerDialog } from '@/components/consultations/ortho-tests-picker-dialog'
+import { PhoneTransferDialog } from '@/components/consultations/phone-transfer-dialog'
 import { useEntitlements } from '@/hooks/use-entitlements'
 import { SessionControls, type DraftStatus } from '@/components/consultations/session-bar'
 import { AtMentionDropdown } from '@/components/consultations/at-mention-dropdown'
@@ -150,6 +151,7 @@ export function ConsultationForm({
   const [contactEmail, setContactEmail] = useState(currentPatient.email || '')
   const [medicalHistoryRefreshKey, setMedicalHistoryRefreshKey] = useState(0)
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
+  const [showPhoneTransfer, setShowPhoneTransfer] = useState(false)
   const [existingAttachments, setExistingAttachments] = useState<ConsultationAttachment[]>([])
   const [isDragging, setIsDragging] = useState(false)
   const router = useRouter()
@@ -1017,6 +1019,16 @@ export function ConsultationForm({
             accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx,.dicom,.dcm"
           />
         </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="w-full gap-1.5"
+          onClick={() => setShowPhoneTransfer(true)}
+        >
+          <Smartphone className="h-4 w-4" />
+          Depuis le téléphone
+        </Button>
 
         {existingAttachments.length > 0 && (
           <div className="space-y-2">
@@ -2021,6 +2033,11 @@ export function ConsultationForm({
       />
       <TopographyPanel open={showTopography} onClose={() => setShowTopography(false)} />
 
+      <PhoneTransferDialog
+        open={showPhoneTransfer}
+        onClose={() => setShowPhoneTransfer(false)}
+        onFiles={(files) => setPendingFiles((prev) => [...prev, ...files])}
+      />
       <OrthoTestsPickerDialog
         open={showOrthoTestsPicker}
         onClose={() => { setShowOrthoTestsPicker(false); setOrthoPickerRegionFilter(undefined) }}
