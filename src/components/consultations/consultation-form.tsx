@@ -49,7 +49,7 @@ import { useAnamnesisViewMode } from '@/hooks/use-anamnesis-view-mode'
 import { HypothesesDisplay } from '@/components/consultations/hypotheses-display'
 import { sectionsToMarkdown } from '@/lib/anamnesis'
 import { HypothesesCard, type HypothesesState } from '@/components/consultations/hypotheses-card'
-import type { HypothesesPayload } from '@/lib/hypotheses'
+import { applyHypothesisTestsToText, type HypothesesPayload, type TestResult } from '@/lib/hypotheses'
 import { MarkdownField } from '@/components/ui/markdown-field'
 import { MarkdownText } from '@/components/ui/markdown-text'
 import { ExercisePrescriptionDialog } from '@/components/exercises/exercise-prescription-dialog'
@@ -209,6 +209,9 @@ export function ConsultationForm({
   const [hypothesesState, setHypothesesState] = useState<HypothesesState | undefined>(initialHypotheses.state)
   const hypothesesRef = useRef(hypotheses)
   const hypothesesStateRef = useRef(hypothesesState)
+  // Derniers résultats de tests connus : sert à ne reporter dans l'examen que
+  // les tests réellement cochés ou décochés (jamais au simple réaffichage).
+  const hypothesesResultsRef = useRef<Record<string, TestResult>>(initialHypotheses.state?.results ?? {})
   const [hypothesesLoading, setHypothesesLoading] = useState(false)
   const [hypothesesError, setHypothesesError] = useState<string | null>(null)
   const [orthoPickerRegionFilter, setOrthoPickerRegionFilter] = useState<string | undefined>(undefined)
@@ -335,6 +338,23 @@ export function ConsultationForm({
   useEffect(() => { hypothesesRef.current = hypotheses }, [hypotheses])
   useEffect(() => { hypothesesStateRef.current = hypothesesState }, [hypothesesState])
 
+  // Carte « Hypothèses cliniques » : chaque test coché (ou décoché) est reporté
+  // dans l'examen, pour figurer dans l'historique, les comptes rendus et les
+  // courriers sans avoir à le réécrire. Le reste du texte n'est pas touché.
+  const handleHypothesesStateChange = useCallback((state: HypothesesState) => {
+    setHypothesesState(state)
+    const previous = hypothesesResultsRef.current
+    hypothesesResultsRef.current = state.results
+    if (!hypotheses) return
+    const changes = hypotheses.tests
+      .filter((t) => (previous[t.test_id] ?? null) !== (state.results[t.test_id] ?? null))
+      .map((t) => ({ name: t.name, result: state.results[t.test_id] ?? null }))
+    if (changes.length === 0) return
+    const current = getValues('examination') || ''
+    const next = applyHypothesisTestsToText(current, changes)
+    if (next !== current) setValue('examination', next, { shouldDirty: true })
+  }, [hypotheses, getValues, setValue])
+
   // Reset the finalize wizard to its first step each time it opens, and
   // default the invoice delivery choice to whatever this patient chose last
   // time (falls back to email if they have one, print otherwise).
@@ -440,6 +460,7 @@ export function ConsultationForm({
               if (parsed?.payload) {
                 setHypotheses(parsed.payload as HypothesesPayload)
                 setHypothesesState(parsed.state as HypothesesState | undefined)
+                hypothesesResultsRef.current = (parsed.state as HypothesesState | undefined)?.results ?? {}
               }
             } catch { /* ignore malformed hypotheses */ }
           }
@@ -944,6 +965,7 @@ export function ConsultationForm({
       }
       setHypotheses(data as HypothesesPayload)
       setHypothesesState(undefined)
+      hypothesesResultsRef.current = {}
       // Persiste aussitôt dans le brouillon (survie à la veille).
       setTimeout(saveDraftNow, 0)
     } catch {
@@ -1550,6 +1572,7 @@ export function ConsultationForm({
                   if (payload) {
                     setHypotheses(payload as unknown as HypothesesPayload)
                     setHypothesesState(undefined)
+                    hypothesesResultsRef.current = {}
                     // Sauvegarde immédiate — les hypothèses doivent survivre à une
                     // mise en veille qui surviendrait avant l'intervalle de 30s.
                     setTimeout(saveDraftNow, 0)
@@ -1760,8 +1783,8 @@ export function ConsultationForm({
                   <HypothesesCard
                     payload={hypotheses}
                     initialState={hypothesesState}
-                    onStateChange={setHypothesesState}
-                    onClose={() => { setHypotheses(null); setHypothesesState(undefined) }}
+                    onStateChange={handleHypothesesStateChange}
+                    onClose={() => { setHypotheses(null); setHypothesesState(undefined); hypothesesResultsRef.current = {} }}
                   />
                 )}
               </div>

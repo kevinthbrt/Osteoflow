@@ -86,3 +86,85 @@ export function recomputeProbabilities(
   }
   return out
 }
+
+/* ------------------------------------------------------------------------ */
+/* Report des tests cochés dans le texte de l'examen                         */
+/* ------------------------------------------------------------------------ */
+
+/** En-tête du bloc ajouté à l'examen par la carte « Hypothèses cliniques ». */
+export const HYPOTHESES_TESTS_HEADER = 'Tests réalisés :'
+
+const RESULT_SYMBOL: Record<'positive' | 'negative', string> = { positive: '✅', negative: '❌' }
+const RESULT_LABEL: Record<'positive' | 'negative', string> = { positive: 'positif', negative: 'négatif' }
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/** Ligne « ✅ Nom du test : positif » d'un test coché. */
+export function formatHypothesisTestLine(name: string, result: 'positive' | 'negative'): string {
+  return `${RESULT_SYMBOL[result]} ${name.trim()} : ${RESULT_LABEL[result]}`
+}
+
+/** Ligne d'un test déjà présente dans le texte (quel que soit son résultat). */
+function testLinePattern(name: string): RegExp {
+  // Accepte aussi la forme « ✅ Nom — positif » écrite par le bouton « Tests orthos ».
+  return new RegExp(`^(✅|❌|⚠️|•) ${escapeRegExp(name.trim())}(?: : | — )(positif|négatif|incertain)`)
+}
+
+/** Ligne de test, qu'elle vienne de la carte ou du bouton « Tests orthos ». */
+const ANY_TEST_LINE = /^(✅|❌|⚠️|•) /
+
+/**
+ * Reporte dans le texte de l'examen les tests dont le résultat a changé dans
+ * la carte « Hypothèses cliniques ».
+ *
+ * Seuls les tests de `changes` sont touchés : un test coché ajoute (ou met à
+ * jour) sa ligne, un test décoché la retire. Ce que le praticien a écrit à la
+ * suite d'une ligne (« positif à 40° ») est conservé quand le résultat change,
+ * et le reste de l'examen n'est jamais modifié. Les nouvelles lignes se rangent
+ * sous l'en-tête « Tests réalisés : », créé en fin d'examen s'il n'existe pas.
+ */
+export function applyHypothesisTestsToText(
+  text: string,
+  changes: { name: string; result: TestResult }[],
+): string {
+  const lines = text ? text.split('\n') : []
+  let touched = false
+
+  for (const { name, result } of changes) {
+    if (!name?.trim()) continue
+    const pattern = testLinePattern(name)
+    const idx = lines.findIndex((l) => pattern.test(l))
+
+    if (idx >= 0) {
+      if (result) {
+        const suffix = lines[idx].replace(pattern, '')
+        const next = formatHypothesisTestLine(name, result) + suffix
+        if (next !== lines[idx]) { lines[idx] = next; touched = true }
+      } else {
+        lines.splice(idx, 1)
+        touched = true
+        // En-tête resté sans aucun test en dessous : on le retire aussi.
+        const h = lines.lastIndexOf(HYPOTHESES_TESTS_HEADER)
+        if (h >= 0 && !(lines[h + 1] && ANY_TEST_LINE.test(lines[h + 1]))) lines.splice(h, 1)
+      }
+      continue
+    }
+
+    if (!result) continue
+    const line = formatHypothesisTestLine(name, result)
+    const h = lines.lastIndexOf(HYPOTHESES_TESTS_HEADER)
+    if (h >= 0) {
+      let insertAt = h + 1
+      while (insertAt < lines.length && ANY_TEST_LINE.test(lines[insertAt])) insertAt++
+      lines.splice(insertAt, 0, line)
+    } else {
+      while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop()
+      lines.push(HYPOTHESES_TESTS_HEADER, line)
+    }
+    touched = true
+  }
+
+  return touched ? lines.join('\n') : text
+}
