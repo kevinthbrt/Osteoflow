@@ -1143,10 +1143,12 @@ export function ConsultationForm({
                     className="flex items-center gap-2 min-w-0 flex-1 hover:underline"
                   >
                     <Icon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
-                    <span className="text-sm truncate">{att.original_name}</span>
-                    {att.file_size && (
-                      <span className="text-xs text-muted-foreground flex-shrink-0">{formatFileSize(att.file_size)}</span>
-                    )}
+                    <span className="min-w-0 flex flex-col">
+                      <span className="text-sm break-words line-clamp-2">{att.original_name}</span>
+                      {att.file_size && (
+                        <span className="text-xs text-muted-foreground">{formatFileSize(att.file_size)}</span>
+                      )}
+                    </span>
                   </a>
                   )}
                   <AttachmentRenameButton
@@ -1181,8 +1183,10 @@ export function ConsultationForm({
                     className="flex items-center gap-2 min-w-0 flex-1 text-left hover:underline"
                   >
                     <Icon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
-                    <span className="text-sm truncate">{file.name}</span>
-                    <span className="text-xs text-muted-foreground flex-shrink-0">{formatFileSize(file.size)}</span>
+                    <span className="min-w-0 flex flex-col">
+                      <span className="text-sm break-words line-clamp-2">{file.name}</span>
+                      <span className="text-xs text-muted-foreground">{formatFileSize(file.size)}</span>
+                    </span>
                   </button>
                   )}
                   <AttachmentRenameButton

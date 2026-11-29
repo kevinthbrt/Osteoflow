@@ -142,7 +142,7 @@ export function PhoneTransferDialog({ open, onClose, onFiles }: PhoneTransferDia
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose() }}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md max-h-[94vh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-center gap-3 mb-1">
             <div className="p-2.5 rounded-full bg-primary/10">
@@ -158,7 +158,7 @@ export function PhoneTransferDialog({ open, onClose, onFiles }: PhoneTransferDia
 
         <div className="flex flex-col items-center gap-3 py-2">
           {loading && (
-            <div className="h-[220px] flex items-center justify-center">
+            <div className="h-[196px] flex items-center justify-center">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
           )}
@@ -172,7 +172,7 @@ export function PhoneTransferDialog({ open, onClose, onFiles }: PhoneTransferDia
           {!loading && session && !isExpired && (
             <>
               <div className="rounded-xl border bg-white p-3">
-                <QRCodeSVG value={session.url} size={200} level="M" />
+                <QRCodeSVG value={session.url} size={176} level="M" />
               </div>
               <p className="text-xs text-muted-foreground tabular-nums">
                 Valable encore {minutes} min {String(seconds).padStart(2, '0')} s
