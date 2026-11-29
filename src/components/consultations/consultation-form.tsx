@@ -32,7 +32,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { Loader2, Plus, Trash2, Stethoscope, CreditCard, CalendarCheck, Clock, Eye, Pencil, Paperclip, Upload, FileText, Image, X, MapPin, GitBranch, Dumbbell, Sparkles, Brain, Activity, Lightbulb, Mail, Printer, Download, ArrowLeft, ArrowRight, CalendarClock, HeartPulse } from 'lucide-react'
+import { Loader2, Plus, Trash2, Stethoscope, CreditCard, CalendarCheck, Clock, Eye, Pencil, Paperclip, Upload, FileText, Image, X, MapPin, GitBranch, Dumbbell, Sparkles, Brain, Activity, Lightbulb, Mail, Printer, Download, ArrowLeft, ArrowRight, CalendarClock, HeartPulse, Smartphone } from 'lucide-react'
 import { generateInvoiceNumber, formatDateTime, formatDate, calculateAge, toLocalDateOnly, cn } from '@/lib/utils'
 import { getCurrencySymbol } from '@/lib/utils/currency'
 import { paymentMethodLabels } from '@/lib/validations/invoice'
@@ -49,7 +49,7 @@ import { useAnamnesisViewMode } from '@/hooks/use-anamnesis-view-mode'
 import { HypothesesDisplay } from '@/components/consultations/hypotheses-display'
 import { sectionsToMarkdown } from '@/lib/anamnesis'
 import { HypothesesCard, type HypothesesState } from '@/components/consultations/hypotheses-card'
-import type { HypothesesPayload } from '@/lib/hypotheses'
+import { applyHypothesisTestsToText, type HypothesesPayload, type TestResult } from '@/lib/hypotheses'
 import { MarkdownField } from '@/components/ui/markdown-field'
 import { MarkdownText } from '@/components/ui/markdown-text'
 import { ExercisePrescriptionDialog } from '@/components/exercises/exercise-prescription-dialog'
@@ -57,6 +57,9 @@ import { AiExerciseGenerationDialog } from '@/components/exercises/ai-exercise-g
 import { PatientPrescriptionsListDialog } from '@/components/exercises/patient-prescriptions-list-dialog'
 import { TestsSuggestionsPanel } from '@/components/consultations/tests-suggestions-panel'
 import { OrthoTestsPickerDialog } from '@/components/consultations/ortho-tests-picker-dialog'
+import { PhoneTransferDialog } from '@/components/consultations/phone-transfer-dialog'
+import { FilePreviewDialog, isPreviewableImage, openPendingFile } from '@/components/consultations/file-preview-dialog'
+import { AttachmentRenameButton } from '@/components/consultations/attachment-name-editor'
 import { useEntitlements } from '@/hooks/use-entitlements'
 import { SessionControls, type DraftStatus } from '@/components/consultations/session-bar'
 import { AtMentionDropdown } from '@/components/consultations/at-mention-dropdown'
@@ -150,6 +153,13 @@ export function ConsultationForm({
   const [contactEmail, setContactEmail] = useState(currentPatient.email || '')
   const [medicalHistoryRefreshKey, setMedicalHistoryRefreshKey] = useState(0)
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
+  const [showPhoneTransfer, setShowPhoneTransfer] = useState(false)
+  const [previewFile, setPreviewFile] = useState<File | null>(null)
+  // Pièce jointe en cours de renommage : « e:<id> » (enregistrée) ou « p:<index> » (en attente).
+  const [renaming, setRenaming] = useState<string | null>(null)
+  // Fichiers en attente déjà copiés dans le brouillon : fichier → identifiant sur le disque.
+  const draftFileIdsRef = useRef(new Map<File, string>())
+  const pendingFilesRef = useRef<File[]>([])
   const [existingAttachments, setExistingAttachments] = useState<ConsultationAttachment[]>([])
   const [isDragging, setIsDragging] = useState(false)
   const router = useRouter()
@@ -209,6 +219,9 @@ export function ConsultationForm({
   const [hypothesesState, setHypothesesState] = useState<HypothesesState | undefined>(initialHypotheses.state)
   const hypothesesRef = useRef(hypotheses)
   const hypothesesStateRef = useRef(hypothesesState)
+  // Derniers résultats de tests connus : sert à ne reporter dans l'examen que
+  // les tests réellement cochés ou décochés (jamais au simple réaffichage).
+  const hypothesesResultsRef = useRef<Record<string, TestResult>>(initialHypotheses.state?.results ?? {})
   const [hypothesesLoading, setHypothesesLoading] = useState(false)
   const [hypothesesError, setHypothesesError] = useState<string | null>(null)
   const [orthoPickerRegionFilter, setOrthoPickerRegionFilter] = useState<string | undefined>(undefined)
@@ -330,10 +343,28 @@ export function ConsultationForm({
   }, [])
 
   useEffect(() => { paymentsRef.current = payments }, [payments])
+  useEffect(() => { pendingFilesRef.current = pendingFiles }, [pendingFiles])
   useEffect(() => { anamnesisCardSectionsRef.current = anamnesisCardSections }, [anamnesisCardSections])
   useEffect(() => { anamnesisSummaryTextRef.current = anamnesisSummaryText }, [anamnesisSummaryText])
   useEffect(() => { hypothesesRef.current = hypotheses }, [hypotheses])
   useEffect(() => { hypothesesStateRef.current = hypothesesState }, [hypothesesState])
+
+  // Carte « Hypothèses cliniques » : chaque test coché (ou décoché) est reporté
+  // dans l'examen, pour figurer dans l'historique, les comptes rendus et les
+  // courriers sans avoir à le réécrire. Le reste du texte n'est pas touché.
+  const handleHypothesesStateChange = useCallback((state: HypothesesState) => {
+    setHypothesesState(state)
+    const previous = hypothesesResultsRef.current
+    hypothesesResultsRef.current = state.results
+    if (!hypotheses) return
+    const changes = hypotheses.tests
+      .filter((t) => (previous[t.test_id] ?? null) !== (state.results[t.test_id] ?? null))
+      .map((t) => ({ name: t.name, result: state.results[t.test_id] ?? null }))
+    if (changes.length === 0) return
+    const current = getValues('examination') || ''
+    const next = applyHypothesisTestsToText(current, changes)
+    if (next !== current) setValue('examination', next, { shouldDirty: true })
+  }, [hypotheses, getValues, setValue])
 
   // Reset the finalize wizard to its first step each time it opens, and
   // default the invoice delivery choice to whatever this patient chose last
@@ -361,7 +392,7 @@ export function ConsultationForm({
       // La requête doit aboutir même si la page change juste après
       keepalive: true,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...values, payments: paymentsRef.current, anamnesis_sections: anamnesisCardSectionsRef.current ? JSON.stringify(anamnesisCardSectionsRef.current) : undefined, anamnesis_summary: anamnesisSummaryTextRef.current ?? undefined, clinical_hypotheses: hypothesesRef.current ? JSON.stringify({ payload: hypothesesRef.current, state: hypothesesStateRef.current }) : undefined }),
+      body: JSON.stringify({ ...values, payments: paymentsRef.current, anamnesis_sections: anamnesisCardSectionsRef.current ? JSON.stringify(anamnesisCardSectionsRef.current) : undefined, anamnesis_summary: anamnesisSummaryTextRef.current ?? undefined, clinical_hypotheses: hypothesesRef.current ? JSON.stringify({ payload: hypothesesRef.current, state: hypothesesStateRef.current }) : undefined, pending_attachments: pendingFilesRef.current.length }),
     })
       .then((response) => {
         // Validée entre-temps : la barre n'a plus rien à signaler.
@@ -440,9 +471,11 @@ export function ConsultationForm({
               if (parsed?.payload) {
                 setHypotheses(parsed.payload as HypothesesPayload)
                 setHypothesesState(parsed.state as HypothesesState | undefined)
+                hypothesesResultsRef.current = (parsed.state as HypothesesState | undefined)?.results ?? {}
               }
             } catch { /* ignore malformed hypotheses */ }
           }
+          void restoreDraftFiles()
           if (!auto) toast({ title: 'Brouillon restauré', description: 'La consultation a été restaurée depuis votre dernière session.' })
         })
         .catch(() => {})
@@ -552,23 +585,110 @@ export function ConsultationForm({
     }
   }
 
+  // Pièces jointes en attente : en création de séance, chacune est aussi copiée
+  // dans le brouillon, pour survivre à un verrouillage ou une fermeture de l'app.
+  const draftFilesUrl = (extra = '') =>
+    `/api/consultation/draft-files?patientId=${encodeURIComponent(currentPatient.id)}${extra}`
+
+  const addPendingFiles = (files: File[]) => {
+    if (files.length === 0) return
+    setPendingFiles((prev) => [...prev, ...files])
+    if (mode !== 'create') return
+    void (async () => {
+      const headers = await localApiHeaders()
+      for (const file of files) {
+        try {
+          const res = await fetch(
+            draftFilesUrl(`&name=${encodeURIComponent(file.name)}&type=${encodeURIComponent(file.type || 'application/octet-stream')}`),
+            { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...headers }, body: file },
+          )
+          if (res.ok) {
+            const { file: meta } = await res.json()
+            draftFileIdsRef.current.set(file, meta.id)
+          }
+        } catch { /* reste en mémoire : enregistré à la validation */ }
+      }
+      saveDraftNow()
+    })()
+  }
+
+  const restoreDraftFiles = async () => {
+    try {
+      const headers = await localApiHeaders()
+      const res = await fetch(draftFilesUrl(), { headers, cache: 'no-store' })
+      if (!res.ok) return
+      const { files } = (await res.json()) as { files: { id: string; name: string; type: string }[] }
+      if (!files?.length) return
+      const restored: File[] = []
+      const ids = new Map<File, string>()
+      for (const meta of files) {
+        const r = await fetch(draftFilesUrl(`&id=${meta.id}`), { headers, cache: 'no-store' })
+        if (!r.ok) continue
+        const file = new File([await r.blob()], meta.name, { type: meta.type })
+        restored.push(file)
+        ids.set(file, meta.id)
+      }
+      draftFileIdsRef.current = ids
+      setPendingFiles(restored)
+    } catch { /* brouillon sans pièce jointe lisible */ }
+  }
+
   const handleFileDrop = (e: React.DragEvent) => {
     e.preventDefault()
     setIsDragging(false)
-    const files = Array.from(e.dataTransfer.files)
-    setPendingFiles((prev) => [...prev, ...files])
+    addPendingFiles(Array.from(e.dataTransfer.files))
   }
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      const files = Array.from(e.target.files)
-      setPendingFiles((prev) => [...prev, ...files])
-    }
+    if (e.target.files) addPendingFiles(Array.from(e.target.files))
     e.target.value = ''
   }
 
   const removePendingFile = (index: number) => {
+    const file = pendingFiles[index]
     setPendingFiles((prev) => prev.filter((_, i) => i !== index))
+    const id = file && draftFileIdsRef.current.get(file)
+    if (id) {
+      draftFileIdsRef.current.delete(file)
+      void localApiHeaders().then((headers) =>
+        fetch(draftFilesUrl(`&id=${id}`), { method: 'DELETE', headers }).catch(() => {}),
+      )
+    }
+  }
+
+  const renamePendingFile = (index: number, name: string) => {
+    const file = pendingFiles[index]
+    if (!file) return
+    const renamed = new File([file], name, { type: file.type, lastModified: file.lastModified })
+    setPendingFiles((prev) => prev.map((f, i) => (i === index ? renamed : f)))
+    const id = draftFileIdsRef.current.get(file)
+    if (id) {
+      draftFileIdsRef.current.delete(file)
+      draftFileIdsRef.current.set(renamed, id)
+      void localApiHeaders().then((headers) =>
+        fetch(draftFilesUrl(`&id=${id}`), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({ name }),
+        }).catch(() => {}),
+      )
+    }
+  }
+
+  const renameExistingAttachment = async (attachmentId: string, name: string) => {
+    const previous = existingAttachments
+    setExistingAttachments((prev) => prev.map((a) => (a.id === attachmentId ? { ...a, original_name: name } : a)))
+    try {
+      const res = await fetch(`/api/attachments/${attachmentId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...(await localApiHeaders()) },
+        body: JSON.stringify({ name }),
+      })
+      if (!res.ok) throw new Error()
+    } catch {
+      setExistingAttachments(previous)
+      toast({ variant: 'destructive', title: 'Renommage impossible', description: 'Le fichier garde son nom précédent.' })
+    }
   }
 
   const formatFileSize = (bytes: number) => {
@@ -944,6 +1064,7 @@ export function ConsultationForm({
       }
       setHypotheses(data as HypothesesPayload)
       setHypothesesState(undefined)
+      hypothesesResultsRef.current = {}
       // Persiste aussitôt dans le brouillon (survie à la veille).
       setTimeout(saveDraftNow, 0)
     } catch {
@@ -995,6 +1116,17 @@ export function ConsultationForm({
             accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx,.dicom,.dcm"
           />
         </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="w-full gap-1.5"
+          onClick={() => setShowPhoneTransfer(true)}
+        >
+          <Smartphone className="h-4 w-4" />
+          Depuis le téléphone
+          <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">Bêta</span>
+        </Button>
 
         {existingAttachments.length > 0 && (
           <div className="space-y-2">
@@ -1002,7 +1134,8 @@ export function ConsultationForm({
             {existingAttachments.map((att) => {
               const Icon = getFileIcon(att.original_name)
               return (
-                <div key={att.id} className="flex items-center justify-between rounded-lg border p-2.5">
+                <div key={att.id} className="flex items-center justify-between gap-1 rounded-lg border p-2.5">
+                  {renaming !== `e:${att.id}` && (
                   <a
                     href={`/api/attachments/${att.id}`}
                     target="_blank"
@@ -1010,14 +1143,25 @@ export function ConsultationForm({
                     className="flex items-center gap-2 min-w-0 flex-1 hover:underline"
                   >
                     <Icon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
-                    <span className="text-sm truncate">{att.original_name}</span>
-                    {att.file_size && (
-                      <span className="text-xs text-muted-foreground flex-shrink-0">{formatFileSize(att.file_size)}</span>
-                    )}
+                    <span className="min-w-0 flex flex-col">
+                      <span className="text-sm break-words line-clamp-2">{att.original_name}</span>
+                      {att.file_size && (
+                        <span className="text-xs text-muted-foreground">{formatFileSize(att.file_size)}</span>
+                      )}
+                    </span>
                   </a>
+                  )}
+                  <AttachmentRenameButton
+                    name={att.original_name}
+                    editing={renaming === `e:${att.id}`}
+                    onEditingChange={(on) => setRenaming(on ? `e:${att.id}` : null)}
+                    onRename={(name) => void renameExistingAttachment(att.id, name)}
+                  />
+                  {renaming !== `e:${att.id}` && (
                   <Button type="button" variant="ghost" size="icon" className="flex-shrink-0 h-8 w-8" onClick={() => handleDeleteAttachment(att.id)}>
                     <Trash2 className="h-4 w-4 text-destructive" />
                   </Button>
+                  )}
                 </div>
               )
             })}
@@ -1030,15 +1174,32 @@ export function ConsultationForm({
             {pendingFiles.map((file, index) => {
               const Icon = getFileIcon(file.name)
               return (
-                <div key={`${file.name}-${index}`} className="flex items-center justify-between rounded-lg border border-dashed p-2.5">
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div key={`${file.name}-${index}`} className="flex items-center justify-between gap-1 rounded-lg border border-dashed p-2.5">
+                  {renaming !== `p:${index}` && (
+                  <button
+                    type="button"
+                    title="Voir le document"
+                    onClick={() => (isPreviewableImage(file) ? setPreviewFile(file) : openPendingFile(file))}
+                    className="flex items-center gap-2 min-w-0 flex-1 text-left hover:underline"
+                  >
                     <Icon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
-                    <span className="text-sm truncate">{file.name}</span>
-                    <span className="text-xs text-muted-foreground flex-shrink-0">{formatFileSize(file.size)}</span>
-                  </div>
-                  <Button type="button" variant="ghost" size="icon" className="flex-shrink-0 h-8 w-8" onClick={() => removePendingFile(index)}>
+                    <span className="min-w-0 flex flex-col">
+                      <span className="text-sm break-words line-clamp-2">{file.name}</span>
+                      <span className="text-xs text-muted-foreground">{formatFileSize(file.size)}</span>
+                    </span>
+                  </button>
+                  )}
+                  <AttachmentRenameButton
+                    name={file.name}
+                    editing={renaming === `p:${index}`}
+                    onEditingChange={(on) => setRenaming(on ? `p:${index}` : null)}
+                    onRename={(name) => renamePendingFile(index, name)}
+                  />
+                  {renaming !== `p:${index}` && (
+                  <Button type="button" variant="ghost" size="icon" className="flex-shrink-0 h-8 w-8" title="Retirer" onClick={() => removePendingFile(index)}>
                     <X className="h-4 w-4" />
                   </Button>
+                  )}
                 </div>
               )
             })}
@@ -1550,6 +1711,7 @@ export function ConsultationForm({
                   if (payload) {
                     setHypotheses(payload as unknown as HypothesesPayload)
                     setHypothesesState(undefined)
+                    hypothesesResultsRef.current = {}
                     // Sauvegarde immédiate — les hypothèses doivent survivre à une
                     // mise en veille qui surviendrait avant l'intervalle de 30s.
                     setTimeout(saveDraftNow, 0)
@@ -1760,8 +1922,8 @@ export function ConsultationForm({
                   <HypothesesCard
                     payload={hypotheses}
                     initialState={hypothesesState}
-                    onStateChange={setHypothesesState}
-                    onClose={() => { setHypotheses(null); setHypothesesState(undefined) }}
+                    onStateChange={handleHypothesesStateChange}
+                    onClose={() => { setHypotheses(null); setHypothesesState(undefined); hypothesesResultsRef.current = {} }}
                   />
                 )}
               </div>
@@ -1998,6 +2160,12 @@ export function ConsultationForm({
       />
       <TopographyPanel open={showTopography} onClose={() => setShowTopography(false)} />
 
+      <FilePreviewDialog file={previewFile} onClose={() => setPreviewFile(null)} />
+      <PhoneTransferDialog
+        open={showPhoneTransfer}
+        onClose={() => setShowPhoneTransfer(false)}
+        onFiles={addPendingFiles}
+      />
       <OrthoTestsPickerDialog
         open={showOrthoTestsPicker}
         onClose={() => { setShowOrthoTestsPicker(false); setOrthoPickerRegionFilter(undefined) }}

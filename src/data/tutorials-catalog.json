@@ -928,7 +928,7 @@
     },
     {
      "title": "Les tests à réaliser",
-     "text": "Pour chaque test : sa région, ce qu’il recherche et l’hypothèse qu’il départage. Cochez « Positif » ou « Négatif ».",
+     "text": "Pour chaque test : sa région, ce qu’il recherche et l’hypothèse qu’il départage. Cochez « Positif » ou « Négatif » : le test s’ajoute à l’examen, sous « Tests réalisés », et se retrouve dans vos comptes rendus et vos courriers.",
      "image": "https://www.osteo-upgrade.fr/tutoriels/aide-diagnostic/etape-5.webp"
     },
     {
@@ -951,6 +951,10 @@
     {
      "q": "J’ai répondu « Non » par erreur.",
      "a": "Le bouton « Générer les hypothèses », sous l’anamnèse, les lance à tout moment."
+    },
+    {
+     "q": "Dois-je réécrire les tests dans l’examen ?",
+     "a": "Non. Depuis la version 1.25, chaque test coché ajoute sa ligne à l’examen (« ✅ Test de Lasègue : positif »). Changer le résultat met la ligne à jour, décocher le test la retire, et vous pouvez compléter la ligne librement."
     },
     {
      "q": "Les hypothèses sont-elles enregistrées ?",
@@ -1093,6 +1097,74 @@
     {
      "q": "Et mes propres tests ?",
      "a": "Ajoutez-les dans Paramètres, Pratique, Contenu clinique, « Mes tests personnalisés », puis tapez @test suivi de la région : ils s’insèrent avec leur résultat, comme les tests @ec."
+    }
+   ]
+  },
+  {
+   "slug": "pieces-jointes-telephone",
+   "category": "consultation",
+   "addedAt": "2026-11-30",
+   "kicker": "Consultation",
+   "title": "Joindre une radio depuis son téléphone",
+   "summary": "Un QR code, une photo : la radio, l’IRM ou le compte rendu du patient arrive dans la séance en quelques secondes.",
+   "intro": "Le patient arrive avec ses examens papier ? Scannez le QR code affiché dans la séance, photographiez le document : il rejoint les pièces jointes, à renommer si besoin. Le transfert est chiffré et passe directement par le Wi-Fi du cabinet, sans internet : vos documents ne quittent jamais le cabinet.",
+   "duration": "34 s",
+   "availability": "Dans chaque consultation, encart « Pièces jointes », à partir de la version 1.25. Fonction en bêta : signalez-nous tout souci avec le bouton d’aide.",
+   "page": "https://www.osteo-upgrade.fr/tutoriels/pieces-jointes-telephone",
+   "video": "https://www.osteo-upgrade.fr/tutoriels/videos/pieces-jointes-telephone.mp4",
+   "poster": "https://www.osteo-upgrade.fr/tutoriels/videos/pieces-jointes-telephone.webp",
+   "steps": [
+    {
+     "title": "« Depuis le téléphone »",
+     "text": "Dans la séance, encart « Pièces jointes », sous la zone de dépôt. Un QR code s’affiche, valable 15 minutes.",
+     "image": "https://www.osteo-upgrade.fr/tutoriels/pieces-jointes-telephone/etape-1.webp"
+    },
+    {
+     "title": "Scannez le QR code",
+     "text": "Avec l’appareil photo du téléphone, sans application à installer. Le téléphone doit être connecté au même Wi-Fi que l’ordinateur.",
+     "image": "https://www.osteo-upgrade.fr/tutoriels/pieces-jointes-telephone/etape-2.webp"
+    },
+    {
+     "title": "Photographiez le document",
+     "text": "« Prendre une photo » pour un document papier, « Choisir dans la galerie » pour une image ou un PDF déjà sur le téléphone. Plusieurs envois possibles.",
+     "image": "https://www.osteo-upgrade.fr/tutoriels/pieces-jointes-telephone/etape-3.webp"
+    },
+    {
+     "title": "Il arrive dans la séance",
+     "text": "En quelques secondes, en miniature dans la fenêtre du QR code. Un clic l’affiche en grand pour vérifier qu’il est lisible.",
+     "image": "https://www.osteo-upgrade.fr/tutoriels/pieces-jointes-telephone/etape-4.webp"
+    },
+    {
+     "title": "Renommez-le",
+     "text": "Le crayon, à côté du fichier : « IRM lombaire mars 2026 » plutôt que « photo-20261130 ». L’extension est conservée.",
+     "image": "https://www.osteo-upgrade.fr/tutoriels/pieces-jointes-telephone/etape-5.webp"
+    },
+    {
+     "title": "Enregistré avec la séance",
+     "text": "Le document est gardé avec le brouillon jusqu’à la validation, puis rangé dans les pièces jointes de la consultation. Il s’ouvre et se renomme à tout moment.",
+     "image": "https://www.osteo-upgrade.fr/tutoriels/pieces-jointes-telephone/etape-6.webp"
+    }
+   ],
+   "faq": [
+    {
+     "q": "Le QR code ne s’ouvre pas sur le téléphone.",
+     "a": "Vérifiez que le téléphone est sur le même Wi-Fi que l’ordinateur, et non en 4G ou 5G. Certains Wi-Fi « invités » isolent les appareils entre eux : utilisez alors le Wi-Fi principal du cabinet."
+    },
+    {
+     "q": "Windows me demande d’autoriser MyOsteoflow sur le réseau.",
+     "a": "C’est normal la première fois : l’ordinateur doit accepter de recevoir la photo du téléphone. Cliquez sur « Autoriser l’accès » (un mot de passe administrateur peut être demandé)."
+    },
+    {
+     "q": "Mes photos passent-elles par internet ?",
+     "a": "Non. Elles sont chiffrées sur le téléphone et envoyées directement à l’ordinateur par le réseau du cabinet. Rien ne transite par nos serveurs, et le lien ne fonctionne que tant que le QR code est affiché."
+    },
+    {
+     "q": "L’application s’est fermée avant que je valide la séance.",
+     "a": "Les documents sont gardés avec le brouillon : en rouvrant la séance du patient, ils sont toujours là."
+    },
+    {
+     "q": "Quelque chose ne fonctionne pas.",
+     "a": "La fonction est en bêta. Dites-le-nous avec le bouton d’aide, en bas à droite de MyOsteoflow, en précisant Mac ou Windows et iPhone ou Android : nous corrigeons au plus vite."
     }
    ]
   },

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDatabase } from '@/lib/database/connection'
+import { deleteAllDraftFiles } from '@/lib/draft-files'
 
 export const dynamic = 'force-dynamic'
 
@@ -71,9 +72,10 @@ export async function GET(request: Request) {
         patient_id: draft.patient_id,
         savedAt: draft.savedAt ?? null,
         // Un brouillon vide (séance ouverte sans rien saisir) ne compte pas
-        hasContent: ['reason', 'anamnesis', 'examination', 'advice'].some(
-          (field) => typeof draft[field] === 'string' && (draft[field] as string).trim().length > 0
-        ),
+        hasContent:
+          ['reason', 'anamnesis', 'examination', 'advice'].some(
+            (field) => typeof draft[field] === 'string' && (draft[field] as string).trim().length > 0
+          ) || (typeof draft.pending_attachments === 'number' && draft.pending_attachments > 0),
       })),
     })
   }
@@ -101,6 +103,8 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: 'patientId manquant' }, { status: 400 })
   }
   db.prepare('DELETE FROM app_config WHERE key = ?').run(PREFIX + patientId)
+  // Les pièces jointes en attente partent avec le brouillon (séance validée ou abandonnée).
+  deleteAllDraftFiles(patientId)
   // Ancien format : ne le supprimer que s'il concerne ce patient.
   const legacy = db.prepare('SELECT value FROM app_config WHERE key = ?').get(LEGACY_KEY) as { value: string } | undefined
   if (legacy && parse(legacy.value)?.patient_id === patientId) {
