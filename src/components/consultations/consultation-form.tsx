@@ -58,6 +58,7 @@ import { PatientPrescriptionsListDialog } from '@/components/exercises/patient-p
 import { TestsSuggestionsPanel } from '@/components/consultations/tests-suggestions-panel'
 import { OrthoTestsPickerDialog } from '@/components/consultations/ortho-tests-picker-dialog'
 import { PhoneTransferDialog } from '@/components/consultations/phone-transfer-dialog'
+import { FilePreviewDialog, isPreviewableImage, openPendingFile } from '@/components/consultations/file-preview-dialog'
 import { useEntitlements } from '@/hooks/use-entitlements'
 import { SessionControls, type DraftStatus } from '@/components/consultations/session-bar'
 import { AtMentionDropdown } from '@/components/consultations/at-mention-dropdown'
@@ -152,6 +153,7 @@ export function ConsultationForm({
   const [medicalHistoryRefreshKey, setMedicalHistoryRefreshKey] = useState(0)
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
   const [showPhoneTransfer, setShowPhoneTransfer] = useState(false)
+  const [previewFile, setPreviewFile] = useState<File | null>(null)
   const [existingAttachments, setExistingAttachments] = useState<ConsultationAttachment[]>([])
   const [isDragging, setIsDragging] = useState(false)
   const router = useRouter()
@@ -1065,11 +1067,16 @@ export function ConsultationForm({
               const Icon = getFileIcon(file.name)
               return (
                 <div key={`${file.name}-${index}`} className="flex items-center justify-between rounded-lg border border-dashed p-2.5">
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    title="Voir le document"
+                    onClick={() => (isPreviewableImage(file) ? setPreviewFile(file) : openPendingFile(file))}
+                    className="flex items-center gap-2 min-w-0 flex-1 text-left hover:underline"
+                  >
                     <Icon className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
                     <span className="text-sm truncate">{file.name}</span>
                     <span className="text-xs text-muted-foreground flex-shrink-0">{formatFileSize(file.size)}</span>
-                  </div>
+                  </button>
                   <Button type="button" variant="ghost" size="icon" className="flex-shrink-0 h-8 w-8" onClick={() => removePendingFile(index)}>
                     <X className="h-4 w-4" />
                   </Button>
@@ -2033,6 +2040,7 @@ export function ConsultationForm({
       />
       <TopographyPanel open={showTopography} onClose={() => setShowTopography(false)} />
 
+      <FilePreviewDialog file={previewFile} onClose={() => setPreviewFile(null)} />
       <PhoneTransferDialog
         open={showPhoneTransfer}
         onClose={() => setShowPhoneTransfer(false)}

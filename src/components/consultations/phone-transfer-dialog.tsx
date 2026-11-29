@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { localApiHeaders } from '@/lib/local-api-token'
+import { FilePreviewDialog, isPreviewableImage, openPendingFile } from '@/components/consultations/file-preview-dialog'
 
 interface PhoneTransferDialogProps {
   open: boolean
@@ -46,7 +47,8 @@ export function PhoneTransferDialog({ open, onClose, onFiles }: PhoneTransferDia
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [expired, setExpired] = useState(false)
-  const [received, setReceived] = useState<string[]>([])
+  const [received, setReceived] = useState<{ file: File; thumb: string | null }[]>([])
+  const [previewFile, setPreviewFile] = useState<File | null>(null)
   const [now, setNow] = useState(Date.now())
   const sessionRef = useRef<Session | null>(null)
   const onFilesRef = useRef(onFiles)
@@ -82,7 +84,10 @@ export function PhoneTransferDialog({ open, onClose, onFiles }: PhoneTransferDia
   // Ouverture : nouvelle session. Fermeture : on ferme la réception réseau.
   useEffect(() => {
     if (open) {
-      setReceived([])
+      setReceived((prev) => {
+        for (const r of prev) if (r.thumb) URL.revokeObjectURL(r.thumb)
+        return []
+      })
       void start()
       return
     }
@@ -105,7 +110,10 @@ export function PhoneTransferDialog({ open, onClose, onFiles }: PhoneTransferDia
         if (data.files?.length) {
           const files = data.files.map((f) => base64ToFile(f.data, f.name, f.type))
           onFilesRef.current(files)
-          setReceived((prev) => [...prev, ...files.map((f) => f.name)])
+          setReceived((prev) => [
+            ...prev,
+            ...files.map((file) => ({ file, thumb: isPreviewableImage(file) ? URL.createObjectURL(file) : null })),
+          ])
         }
         if (data.expired) setExpired(true)
       } catch { /* nouvel essai au prochain passage */ }
@@ -181,12 +189,25 @@ export function PhoneTransferDialog({ open, onClose, onFiles }: PhoneTransferDia
           {received.length > 0 && (
             <div className="w-full space-y-1.5">
               <p className="text-sm font-medium">Reçu ({received.length})</p>
-              {received.map((name, i) => (
-                <div key={`${name}-${i}`} className="flex items-center gap-2 text-sm">
-                  <CheckCircle2 className="h-4 w-4 text-green-600 flex-shrink-0" />
-                  <span className="truncate">{name}</span>
-                </div>
-              ))}
+              <div className="grid grid-cols-4 gap-2">
+                {received.map(({ file, thumb }, i) => (
+                  <button
+                    key={`${file.name}-${i}`}
+                    type="button"
+                    title={`Voir ${file.name}`}
+                    onClick={() => (thumb ? setPreviewFile(file) : openPendingFile(file))}
+                    className="relative aspect-square overflow-hidden rounded-md border bg-muted hover:ring-2 hover:ring-primary"
+                  >
+                    {thumb ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={thumb} alt={file.name} className="h-full w-full object-cover" />
+                    ) : (
+                      <span className="flex h-full items-center justify-center text-xs text-muted-foreground px-1 text-center">{file.name}</span>
+                    )}
+                    <CheckCircle2 className="absolute right-1 top-1 h-4 w-4 rounded-full bg-white text-green-600" />
+                  </button>
+                ))}
+              </div>
               <p className="text-xs text-muted-foreground">
                 Les documents seront enregistrés avec la séance quand vous la validerez.
               </p>
@@ -211,6 +232,7 @@ export function PhoneTransferDialog({ open, onClose, onFiles }: PhoneTransferDia
           </Button>
         </DialogFooter>
       </DialogContent>
+      <FilePreviewDialog file={previewFile} onClose={() => setPreviewFile(null)} />
     </Dialog>
   )
 }
