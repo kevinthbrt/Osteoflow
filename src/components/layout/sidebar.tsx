@@ -138,7 +138,7 @@ export function Sidebar({ displayName, initials }: SidebarProps) {
             <Link href="/dashboard" className="flex items-center gap-2.5 [-webkit-app-region:no-drag]">
               <span className="relative">
                 <Image src={logo} alt="" width={32} height={32} className="rounded-lg" priority />
-                <BonnetNoel className="-left-3 -top-4 w-8" />
+                <BonnetNoel className="left-1 -top-2 w-5" />
               </span>
               <span className="text-[19px] font-semibold text-sidebar-foreground [font-family:var(--font-playfair)] italic">
                 MyOsteoFlow
