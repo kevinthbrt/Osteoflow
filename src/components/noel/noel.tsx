@@ -31,6 +31,10 @@ type EtatNoel = {
 
 export function useNoel(): EtatNoel {
   const [pref, setPref] = useState<PreferenceNoel | null>(null)
+  // Date du jour, rafraîchie chaque minute : une page restée ouverte (l'app de
+  // bureau tourne souvent des jours) bascule seule le 1er décembre et le
+  // 7 janvier, et le compte à rebours change à minuit.
+  const [, setJour] = useState(() => new Date().toDateString())
 
   useEffect(() => {
     const maj = () => setPref(lirePreference())
@@ -38,9 +42,11 @@ export function useNoel(): EtatNoel {
     const surStockage = (e: StorageEvent) => {
       if (e.key === NOEL_CLE) maj()
     }
+    const minuteur = window.setInterval(() => setJour(new Date().toDateString()), 60_000)
     window.addEventListener(NOEL_EVENEMENT, maj)
     window.addEventListener('storage', surStockage)
     return () => {
+      window.clearInterval(minuteur)
       window.removeEventListener(NOEL_EVENEMENT, maj)
       window.removeEventListener('storage', surStockage)
     }

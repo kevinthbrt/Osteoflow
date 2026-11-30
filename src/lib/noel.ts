@@ -19,12 +19,20 @@ export function estPeriodeNoel(date = new Date()): boolean {
   return mois === 11 || (mois === 0 && date.getDate() <= 6)
 }
 
+/** Le paramètre `?noel=` n'est appliqué qu'une fois par chargement de page :
+ * relu à chaque changement de préférence, il écraserait le choix fait ensuite
+ * avec le bouton (impossible de masquer les décorations après `?noel=1`). */
+let parametreApplique = false
+
 export function lirePreference(): PreferenceNoel {
   if (typeof window === 'undefined') return 'auto'
   try {
-    const param = new URLSearchParams(window.location.search).get('noel')
-    if (param === '1') window.localStorage.setItem(NOEL_CLE, 'force')
-    if (param === '0') window.localStorage.removeItem(NOEL_CLE)
+    if (!parametreApplique) {
+      parametreApplique = true
+      const param = new URLSearchParams(window.location.search).get('noel')
+      if (param === '1') window.localStorage.setItem(NOEL_CLE, 'force')
+      if (param === '0') window.localStorage.removeItem(NOEL_CLE)
+    }
     const v = window.localStorage.getItem(NOEL_CLE)
     return v === 'off' || v === 'force' ? v : 'auto'
   } catch {
