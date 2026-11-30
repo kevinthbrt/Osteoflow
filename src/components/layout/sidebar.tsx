@@ -9,6 +9,7 @@ import { Menu, X, Sparkles, Lock } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import packageJson from '../../../package.json'
+import { BonnetNoel } from '@/components/noel/noel'
 import { navigationGroups, settingsNavItem, isNavItemActive, type NavItem } from './navigation'
 
 interface ElectronAPI {
@@ -135,7 +136,10 @@ export function Sidebar({ displayName, initials }: SidebarProps) {
           {/* Logo */}
           <div className="flex h-16 shrink-0 items-center px-5 [-webkit-app-region:drag]" data-tour="sidebar-logo">
             <Link href="/dashboard" className="flex items-center gap-2.5 [-webkit-app-region:no-drag]">
-              <Image src={logo} alt="" width={32} height={32} className="rounded-lg" priority />
+              <span className="relative">
+                <Image src={logo} alt="" width={32} height={32} className="rounded-lg" priority />
+                <BonnetNoel className="-left-3 -top-4 w-8" />
+              </span>
               <span className="text-[19px] font-semibold text-sidebar-foreground [font-family:var(--font-playfair)] italic">
                 MyOsteoFlow
               </span>

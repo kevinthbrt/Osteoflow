@@ -18,6 +18,7 @@ import { BroadcastModal } from '@/components/layout/broadcast-modal'
 import { CurrencySync } from '@/components/providers/currency-sync'
 import { SimulationOffre } from '@/components/layout/simulation-offre'
 import { DoctolibArrivalNotifier } from '@/components/doctolib/doctolib-arrival-notifier'
+import { NeigeNoel } from '@/components/noel/noel'
 
 export const dynamic = 'force-dynamic'
 
@@ -107,6 +108,7 @@ export default async function DashboardLayout({
         <SupportWidget userEmail={licenseEmail} />
         <SimulationOffre />
         <DoctolibArrivalNotifier />
+        <NeigeNoel />
       </div>
     </TourWrapper>
   )
