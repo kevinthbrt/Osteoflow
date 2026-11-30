@@ -460,3 +460,153 @@ html[data-focus-mode] [data-app-shell] {
 .osteoflow-tour-popover button.driver-popover-done-btn:hover {
   opacity: 0.9 !important;
 }
+
+/* ── Thème de Noël (components/noel/Noel.tsx) ──────────────────────────── */
+
+.noel-neige {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  pointer-events: none;
+}
+.noel-neige-locale {
+  position: absolute;
+  z-index: 0;
+}
+.noel-flocon {
+  position: absolute;
+  top: -24px;
+  line-height: 1;
+  color: #93c5fd;
+  text-shadow: 0 0 3px rgba(255, 255, 255, 0.95), 0 0 1px rgba(59, 130, 246, 0.5);
+  animation-name: noel-chute, noel-balance;
+  animation-timing-function: linear, ease-in-out;
+  animation-iteration-count: infinite, infinite;
+  animation-direction: normal, alternate;
+  will-change: transform;
+}
+.dark .noel-flocon {
+  color: #ffffff;
+  text-shadow: 0 0 4px rgba(255, 255, 255, 0.6);
+}
+@keyframes noel-chute {
+  from { top: -24px; }
+  to { top: 102%; }
+}
+@keyframes noel-balance {
+  from { transform: translateX(0) rotate(0deg); }
+  to { transform: translateX(var(--noel-derive, 30px)) rotate(160deg); }
+}
+
+.noel-guirlande {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 16px;
+  display: flex;
+  justify-content: space-between;
+  overflow: hidden;
+  pointer-events: none;
+  padding: 0 6px;
+  z-index: 1;
+}
+.noel-guirlande-fil {
+  position: absolute;
+  inset: 0 0 auto 0;
+  width: 100%;
+  height: 10px;
+}
+.noel-guirlande-fil path {
+  stroke: #166534;
+  stroke-width: 0.8;
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+.noel-ampoule {
+  position: relative;
+  flex: 0 0 auto;
+  margin-top: 3px;
+  width: 6px;
+  height: 9px;
+  border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  background: var(--noel-couleur);
+  box-shadow: 0 0 6px 1px var(--noel-couleur);
+  animation: noel-scintille 2.4s ease-in-out infinite;
+}
+.noel-ampoule:nth-child(odd) { margin-top: 6px; }
+.noel-ampoule::before {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: -3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: #3f3f46;
+}
+@keyframes noel-scintille {
+  0%, 100% { opacity: 1; box-shadow: 0 0 7px 2px var(--noel-couleur); }
+  50% { opacity: 0.45; box-shadow: 0 0 1px 0 var(--noel-couleur); }
+}
+
+.noel-bonnet {
+  position: absolute;
+  pointer-events: none;
+  transform: rotate(-18deg);
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25));
+  z-index: 2;
+}
+
+.noel-bouton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  color: #94a3b8;
+  transition: color 0.2s, background-color 0.2s;
+}
+.noel-bouton:hover { background-color: rgba(148, 163, 184, 0.15); }
+.noel-bouton-actif { color: #3b82f6; }
+.noel-bouton-actif svg { animation: noel-tourne 12s linear infinite; }
+@keyframes noel-tourne { to { transform: rotate(360deg); } }
+
+.noel-banniere {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1rem;
+  padding: 1rem 1.25rem;
+  background-color: #b91c1c;
+  background-image: radial-gradient(circle at 85% 20%, rgba(250, 204, 21, 0.25), transparent 45%), linear-gradient(120deg, #7f1d1d 0%, #b91c1c 45%, #dc2626 100%);
+  box-shadow: 0 10px 30px -12px rgba(185, 28, 28, 0.55);
+}
+@media (min-width: 640px) {
+  .noel-banniere { padding: 1.25rem 1.75rem; }
+}
+.noel-banniere::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 14px;
+  background:
+    radial-gradient(circle at 10px 14px, #fff 10px, transparent 11px) 0 0 / 28px 14px repeat-x;
+  opacity: 0.9;
+  pointer-events: none;
+}
+.noel-boule { animation: noel-scintille-boule 2s ease-in-out infinite; }
+@keyframes noel-scintille-boule { 50% { opacity: 0.55; } }
+.noel-etoile { transform-origin: 40px 9px; animation: noel-etoile 3s ease-in-out infinite; }
+@keyframes noel-etoile { 50% { transform: scale(1.15); filter: drop-shadow(0 0 4px #fde047); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .noel-neige { display: none; }
+  .noel-ampoule,
+  .noel-bouton-actif svg,
+  .noel-boule,
+  .noel-etoile { animation: none; }
+}

@@ -19,6 +19,15 @@ export interface ChangelogEntry {
  */
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.25.1',
+    date: '2026-12-01',
+    title: 'MyOsteoflow se met à l’heure des fêtes',
+    changes: [
+      { type: 'feature', text: "Jusqu’au 6 janvier, MyOsteoflow s’habille pour les fêtes : neige, guirlande lumineuse, bonnet sur le logo et compte à rebours jusqu’à Noël sur l’accueil. Tout disparaît seul après l’Épiphanie." },
+      { type: 'improvement', text: "Les décorations ne vous plaisent pas ? Le flocon en haut à droite les masque d’un clic, et les réaffiche quand vous voulez. La neige ne tombe pas si votre ordinateur est réglé pour réduire les animations." },
+    ],
+  },
+  {
     version: '1.25.0',
     date: '2026-11-30',
     title: 'Vos retours nous font avancer',

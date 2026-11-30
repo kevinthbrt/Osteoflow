@@ -1,5 +1,6 @@
 'use client'
 
+import { BanniereNoel } from '@/components/noel/noel'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
@@ -371,6 +372,10 @@ export function Dashboard({ practitioner, practitionerEmail, stats, unpaidInvoic
   return (
     <div className="mx-auto max-w-6xl space-y-6 animate-fade-in">
       <ProfileCompletionWidget />
+
+      <BanniereNoel
+        voeux="Toute l’équipe MyOsteoflow vous souhaite de belles fêtes de fin d’année."
+      />
 
       {/* ── Accueil ── */}
       <div className="flex flex-wrap items-end justify-between gap-4">
