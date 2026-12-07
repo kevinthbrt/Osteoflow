@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { analyser, compteRendu, examenVide, MUSCLES, REFLEXES, ZONES } from '@/lib/examens/neuro-lombaire'
+import { analyser, compteRendu, examenVide, MUSCLES, normaliserExamen, REFLEXES, ZONES } from '@/lib/examens/neuro-lombaire'
 
 function radiculopathieL5Droite() {
   const e = examenVide()
@@ -68,5 +68,22 @@ describe('examen neurologique lombaire', () => {
     e.territoire = ['S1']
     e.tests['lasegue-croise'] = { D: { positif: null, angle: '' }, G: { positif: true, angle: '' } }
     expect(analyser(e).concordance[0]).toMatchObject({ racine: 'S1', cote: 'D', plans: 2 })
+  })
+
+  it('relit un examen reçu du téléphone sans garder les valeurs invalides', () => {
+    const recu = JSON.parse(JSON.stringify(radiculopathieL5Droite()))
+    recu.force.hallux = { D: 9, G: '5' }
+    recu.cote = '<script>'
+    recu.territoire = ['L5', 'X1']
+    recu.tests.lasegue.D.angle = '45<b>'
+    recu.inconnu = 'ignoré'
+    const e = normaliserExamen(recu)
+    expect(e.force.hallux).toEqual({ D: null, G: null })
+    expect(e.force.quadriceps).toEqual({ D: 5, G: 5 })
+    expect(e.cote).toBeNull()
+    expect(e.territoire).toEqual(['L5'])
+    expect(e.tests.lasegue.D).toEqual({ positif: true, angle: '45' })
+    expect(e).not.toHaveProperty('inconnu')
+    expect(normaliserExamen('nimporte quoi')).toEqual(examenVide())
   })
 })

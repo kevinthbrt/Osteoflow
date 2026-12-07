@@ -11,7 +11,8 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { AlertTriangle, CheckCheck, Eye, EyeOff, ShieldAlert, Sparkles } from 'lucide-react'
+import { AlertTriangle, CheckCheck, Eye, EyeOff, ShieldAlert, Smartphone, Sparkles } from 'lucide-react'
+import { NeuroExamPhone } from '@/components/consultations/neuro-exam-phone'
 import {
   analyser,
   compteRendu,
@@ -140,6 +141,7 @@ const OUI_NON = [
 export function NeuroExamDialog({ open, onClose, onInject }: NeuroExamDialogProps) {
   const [e, setE] = useState<ExamenNeuro>(examenVide)
   const [apercu, setApercu] = useState(false)
+  const [telephone, setTelephone] = useState(false)
   const maj = (f: (x: ExamenNeuro) => void) =>
     setE((prev) => {
       const next = structuredClone(prev)
@@ -154,6 +156,7 @@ export function NeuroExamDialog({ open, onClose, onInject }: NeuroExamDialogProp
     onClose()
     setE(examenVide())
     setApercu(false)
+    setTelephone(false)
   }
 
   function inserer() {
@@ -168,10 +171,34 @@ export function NeuroExamDialog({ open, onClose, onInject }: NeuroExamDialogProp
     <Dialog open={open} onOpenChange={(v) => !v && fermer()}>
       <DialogContent className="flex h-[90vh] max-w-3xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="shrink-0 border-b px-6 pb-3 pt-5">
-          <DialogTitle>Examen neurologique lombaire</DialogTitle>
-          <DialogDescription>
-            Cochez ce que vous testez ; seul ce qui est renseigné passe dans le compte rendu. Comparez toujours au côté sain.
-          </DialogDescription>
+          <div className="flex items-start justify-between gap-3 pr-6">
+            <div className="space-y-1.5">
+              <DialogTitle>Examen neurologique lombaire</DialogTitle>
+              <DialogDescription>
+                Cochez ce que vous testez ; seul ce qui est renseigné passe dans le compte rendu. Comparez toujours au côté sain.
+              </DialogDescription>
+            </div>
+            <Button
+              type="button"
+              variant={telephone ? 'secondary' : 'outline'}
+              size="sm"
+              className="shrink-0 gap-1.5"
+              onClick={() => setTelephone((v) => !v)}
+            >
+              <Smartphone className="h-4 w-4" />
+              {telephone ? 'Masquer le QR code' : 'Remplir sur le téléphone'}
+            </Button>
+          </div>
+          {telephone && (
+            <div className="pt-3">
+              <NeuroExamPhone
+                onExamen={(x) => {
+                  setE(x)
+                  setApercu(false)
+                }}
+              />
+            </div>
+          )}
         </DialogHeader>
 
         {(analyse.urgence.length > 0 || analyse.central || analyse.avisRapide.length > 0) && (

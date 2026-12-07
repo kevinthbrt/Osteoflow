@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import nacl from 'tweetnacl'
 import { decryptUpload } from '@/lib/phone-transfer/server'
 import { renderPhonePage } from '@/lib/phone-transfer/page'
+import { EXAMEN_NEURO_TYPE, renderNeuroPhonePage } from '@/lib/phone-transfer/neuro-page'
 
 /** Reproduit le chiffrement fait par la page du téléphone. */
 function encrypt(meta: object, data: Uint8Array, key: Uint8Array): Uint8Array {
@@ -60,5 +61,36 @@ describe('renderPhonePage', () => {
     const scripts = html.match(/<script[^>]*>/g) ?? []
     expect(scripts.length).toBe(2)
     for (const s of scripts) expect(s).toContain('nonce="abc"')
+  })
+})
+
+describe('examen neurologique depuis le téléphone', () => {
+  const key = nacl.randomBytes(32)
+  const examen = new TextEncoder().encode(JSON.stringify({ cote: 'D' }))
+
+  it('accepte l’examen dans une session « examen-neuro » seulement', () => {
+    const body = encrypt({ name: 'examen.json', type: EXAMEN_NEURO_TYPE }, examen, key)
+    const file = decryptUpload(body, key, 'examen-neuro')
+    expect(file?.type).toBe(EXAMEN_NEURO_TYPE)
+    expect(JSON.parse(Buffer.from(file!.data).toString('utf8'))).toEqual({ cote: 'D' })
+    expect(decryptUpload(body, key, 'fichiers')).toBeNull()
+  })
+
+  it('refuse une image dans une session « examen-neuro »', () => {
+    const body = encrypt({ name: 'a.jpg', type: 'image/jpeg' }, new Uint8Array([1, 2, 3]), key)
+    expect(decryptUpload(body, key, 'examen-neuro')).toBeNull()
+  })
+
+  it('signe chaque script avec le nonce et ne laisse pas la définition fermer la balise', () => {
+    const html = renderNeuroPhonePage({ nonce: 'abc', expired: false })
+    const scripts = html.match(/<script[^>]*>/g) ?? []
+    expect(scripts.length).toBe(3)
+    for (const s of scripts) expect(s).toContain('nonce="abc"')
+    expect(html.match(/<\/script>/g)?.length).toBe(3)
+    expect(html).toContain('Extension de l’hallux')
+  })
+
+  it('n’embarque aucun script une fois expiré', () => {
+    expect(renderNeuroPhonePage({ nonce: 'abc', expired: true })).not.toContain('<script')
   })
 })

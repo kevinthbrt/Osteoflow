@@ -19,6 +19,16 @@ export interface ChangelogEntry {
  */
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.26.0',
+    date: '2026-12-07',
+    title: 'L’examen neurologique lombaire, en quelques touches',
+    changes: [
+      { type: 'feature', text: "Nouveau bouton « Antisèches » dans la séance, à côté des tests orthopédiques (abonnés OsteoUpgrade) : l’examen neurologique lombaire se remplit d’un clic, racine par racine (force, réflexes, sensibilité, tests neurodynamiques), avec des boutons « Tout normal » pour aller vite. Seul ce que vous renseignez passe dans le compte rendu, inséré dans l’examen de la séance." },
+      { type: 'feature', text: "L’antisèche vous alerte pendant que vous remplissez : drapeaux rouges qui imposent les urgences le jour même, signes qui demandent un avis médical rapide (dont une force cotée 3 ou moins), signes centraux (Babinski, clonus). Elle indique aussi la racine la plus probable quand la topographie, les tests neurodynamiques et le déficit concordent." },
+      { type: 'feature', text: "Remplissage depuis le téléphone (bêta) : « Remplir sur le téléphone » affiche un QR code. Vous examinez le patient téléphone en main, « Envoyer à l’ordinateur », et l’examen s’affiche à l’écran pour relecture avant insertion. Chiffré, par le Wi-Fi du cabinet, sans passer par internet." },
+    ],
+  },
+  {
     version: '1.25.1',
     date: '2026-12-01',
     title: 'MyOsteoflow se met à l’heure des fêtes',

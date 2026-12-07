@@ -286,3 +286,72 @@ export function compteRendu(e: ExamenNeuro): string {
 
   return l.join('\n')
 }
+
+// ── Réception depuis le téléphone ────────────────────────────────────────────
+
+const estObjet = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+function lireParCote<T>(v: unknown, ok: (x: unknown) => x is T): ParCote<T> {
+  const o = estObjet(v) ? v : {}
+  return { D: ok(o.D) ? o.D : null, G: ok(o.G) ? o.G : null }
+}
+
+const entier = (min: number, max: number) => (x: unknown): x is number =>
+  typeof x === 'number' && Number.isInteger(x) && x >= min && x <= max
+const booleen = (x: unknown): x is boolean => typeof x === 'boolean'
+const ouiNon = (x: unknown) => (typeof x === 'boolean' ? x : null)
+const sensibilite = (x: unknown): x is Sensibilite =>
+  x === 'N' || x === 'diminuee' || x === 'absente' || x === 'augmentee'
+
+/**
+ * Relit un examen arrivé du téléphone. On repart d'un examen vide et on ne
+ * reprend que les champs connus, avec des valeurs valides : une donnée
+ * inattendue est ignorée, jamais injectée telle quelle.
+ */
+export function normaliserExamen(brut: unknown): ExamenNeuro {
+  const e = examenVide()
+  if (!estObjet(brut)) return e
+  if (brut.cote === 'D' || brut.cote === 'G' || brut.cote === 'bilateral') e.cote = brut.cote
+  if (brut.trajet === 'fesse-cuisse' || brut.trajet === 'sous-genou' || brut.trajet === 'pied') e.trajet = brut.trajet
+  if (Array.isArray(brut.territoire)) {
+    e.territoire = RACINES.filter((r) => (brut.territoire as unknown[]).includes(r))
+  }
+  const u = estObjet(brut.urgence) ? brut.urgence : {}
+  for (const d of DRAPEAUX_URGENCE) e.urgence[d.id] = ouiNon(u[d.id])
+  const a = estObjet(brut.avis) ? brut.avis : {}
+  for (const d of DRAPEAUX_AVIS) e.avis[d.id] = ouiNon(a[d.id])
+  const f = estObjet(brut.force) ? brut.force : {}
+  for (const m of MUSCLES) e.force[m.id] = lireParCote(f[m.id], entier(0, 5))
+  const r = estObjet(brut.reflexes) ? brut.reflexes : {}
+  for (const x of REFLEXES) e.reflexes[x.id] = lireParCote(r[x.id], entier(0, 4))
+  e.babinski = lireParCote(brut.babinski, booleen)
+  e.clonus = lireParCote(brut.clonus, booleen)
+  const s = estObjet(brut.sensibilite) ? brut.sensibilite : {}
+  for (const z of ZONES) e.sensibilite[z.id] = lireParCote(s[z.id], sensibilite)
+  const t = estObjet(brut.tests) ? brut.tests : {}
+  for (const test of TESTS) {
+    const parCote = estObjet(t[test.id]) ? (t[test.id] as Record<string, unknown>) : {}
+    for (const c of ['D', 'G'] as Cote[]) {
+      const v = estObjet(parCote[c]) ? parCote[c] : {}
+      e.tests[test.id][c] = {
+        positif: ouiNon(v.positif),
+        angle: typeof v.angle === 'string' ? v.angle.replace(/[^0-9°]/g, '').slice(0, 4) : '',
+      }
+    }
+  }
+  return e
+}
+
+/** Définition de l'examen, telle que la page du téléphone la reçoit. */
+export function definitionPourTelephone() {
+  return {
+    racines: RACINES,
+    urgence: DRAPEAUX_URGENCE,
+    avis: DRAPEAUX_AVIS,
+    muscles: MUSCLES,
+    reflexes: REFLEXES,
+    zones: ZONES,
+    tests: TESTS,
+    vide: examenVide(),
+  }
+}
