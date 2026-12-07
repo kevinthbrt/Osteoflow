@@ -19,6 +19,37 @@ export interface ChangelogEntry {
  */
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.25.1',
+    date: '2026-12-01',
+    title: 'MyOsteoflow se met à l’heure des fêtes',
+    changes: [
+      { type: 'feature', text: "Jusqu’au 6 janvier, MyOsteoflow s’habille pour les fêtes : neige, guirlande lumineuse, bonnet sur le logo et compte à rebours jusqu’à Noël sur l’accueil. Tout disparaît seul après l’Épiphanie." },
+      { type: 'improvement', text: "Les décorations ne vous plaisent pas ? Le flocon en haut à droite les masque d’un clic, et les réaffiche quand vous voulez. La neige ne tombe pas si votre ordinateur est réglé pour réduire les animations." },
+    ],
+  },
+  {
+    version: '1.25.0',
+    date: '2026-11-30',
+    title: 'Vos retours nous font avancer',
+    changes: [
+      { type: 'feature', text: "Envoi depuis le téléphone (bêta) : dans l’encart « Pièces jointes » de la séance, « Depuis le téléphone » affiche un QR code. Scannez-le, photographiez la radio, l’IRM ou le compte rendu : le document arrive en quelques secondes dans la séance. Le transfert est chiffré et se fait directement par le Wi-Fi du cabinet, sans passer par internet. Le téléphone doit être connecté au même Wi-Fi que l’ordinateur." },
+      { type: 'improvement', text: "Les tests cochés dans la carte « Hypothèses cliniques » s’ajoutent désormais à l’examen, sous « Tests réalisés » : ils apparaissent dans l’historique du patient, vos comptes rendus et vos courriers, sans les réécrire. Changer un résultat met la ligne à jour, décocher un test la retire." },
+      { type: 'improvement', text: "Pièces jointes : chaque fichier se renomme d’un clic sur le crayon, avant comme après l’enregistrement de la séance, et s’ouvre en aperçu avant même la validation." },
+      { type: 'fix', text: "Les pièces jointes d’une séance en cours sont gardées avec le brouillon : elles ne disparaissent plus si MyOsteoflow se verrouille ou se ferme avant la validation." },
+    ],
+  },
+  {
+    version: '1.24.0',
+    date: '2026-11-28',
+    title: 'Votre anamnèse relue en un coup d’œil',
+    changes: [
+      { type: 'feature', text: "Nouvelle vue « Synthèse » de l’anamnèse : un interrupteur « Détaillé / Synthèse » à côté du titre Anamnèse, en consultation comme sur les séances passées. Votre choix est retenu : MyOsteoflow s’ouvre ensuite toujours dans la vue que vous préférez." },
+      { type: 'feature', text: "La synthèse rassemble le résumé de la dictée en une phrase, les drapeaux rouges bien en vue, les points clés de la douleur (localisation, intensité, type, irradiations), chaque rubrique sur une ligne, et la liste de ce qui n’a pas été abordé : pratique pour vérifier qu’il ne manque rien avant de passer à l’examen." },
+      { type: 'feature', text: "Double vérification des drapeaux rouges : même quand l’IA n’en signale aucun, la synthèse relève dans le reste de l’anamnèse les éléments qui peuvent en évoquer un (douleur nocturne, amaigrissement, fièvre, antécédent de cancer…) et vous les montre « À vérifier »." },
+      { type: 'improvement', text: "La synthèse ne consomme aucune requête IA : elle est calculée sur votre ordinateur, s’affiche instantanément et fonctionne aussi hors connexion et sur vos anciennes consultations. Le résumé en une phrase est conservé pour les nouvelles séances." },
+    ],
+  },
+  {
     version: '1.23.0',
     date: '2026-11-10',
     title: 'Vous venez d’OsteoTools ? Tout votre cabinet en un import',

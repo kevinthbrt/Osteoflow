@@ -85,6 +85,8 @@ export async function DELETE(
 
     const { attachmentFiles } = deletePatientCascade(getDatabase(), id)
     removeAttachmentFiles(path.join(getAppDataDir(), 'attachments'), attachmentFiles)
+    const { deleteAllDraftFiles } = await import('@/lib/draft-files')
+    deleteAllDraftFiles(id)
 
     return NextResponse.json({ success: true })
   } catch (err) {

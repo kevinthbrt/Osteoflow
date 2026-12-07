@@ -1,6 +1,6 @@
 {
   "name": "myosteoflow",
-  "version": "1.23.0",
+  "version": "1.25.1",
   "private": true,
   "main": "electron/main.js",
   "scripts": {
@@ -66,6 +66,7 @@
     "resend": "^4.0.0",
     "tailwind-merge": "^2.5.2",
     "tailwindcss-animate": "^1.0.7",
+    "tweetnacl": "^1.0.3",
     "xlsx": "^0.18.5",
     "zod": "^3.23.8"
   },

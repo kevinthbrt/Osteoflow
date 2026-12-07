@@ -21,6 +21,7 @@ import type { Practitioner } from '@/types/database'
 import { NotificationBell } from '@/components/layout/notification-bell'
 import { BackupButton } from '@/components/layout/backup-button'
 import { ThemeToggle } from '@/components/layout/theme-toggle'
+import { BoutonNoel, GuirlandeNoel } from '@/components/noel/noel'
 import { CountrySwitcher } from '@/components/layout/country-switcher'
 import { useTour } from '@/contexts/tour-context'
 import { getPageInfo } from '@/components/layout/navigation'
@@ -76,6 +77,7 @@ export function Header({ user, practitioner }: HeaderProps) {
 
   return (
     <header data-app-header className="sticky top-0 z-30 border-b border-border bg-card">
+      <GuirlandeNoel />
       <div className="flex h-16 items-center gap-3 px-4 lg:px-8">
         {/* Spacer for mobile menu button */}
         <div className="w-10 lg:hidden" />
@@ -127,6 +129,7 @@ export function Header({ user, practitioner }: HeaderProps) {
           <CountrySwitcher practitioner={practitioner} />
 
           {/* Thème clair / sombre / système */}
+          <BoutonNoel className="hidden sm:inline-flex" />
           <ThemeToggle />
 
           {/* Help button */}
