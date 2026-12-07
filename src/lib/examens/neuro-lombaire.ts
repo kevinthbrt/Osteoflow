@@ -1,0 +1,288 @@
+/**
+ * Antisèche « Examen neurologique lombaire » : définition de l'examen,
+ * analyse (alertes, concordance des trois plans) et compte rendu texte
+ * inséré dans l'examen de la consultation.
+ *
+ * Même contenu que la fiche à remplir d'OsteoUpgrade (parcours lombaire) :
+ * toute modification de fond se reporte des deux côtés.
+ *
+ * Rien n'est envoyé à un serveur : l'état vit dans la boîte de dialogue, seul
+ * le compte rendu est écrit dans la consultation, en base locale.
+ */
+
+export type Cote = 'D' | 'G'
+export type Racine = 'L2' | 'L3' | 'L4' | 'L5' | 'S1'
+export const RACINES: Racine[] = ['L2', 'L3', 'L4', 'L5', 'S1']
+
+/** Valeur par côté ; `null` = non testé. */
+export type ParCote<T> = Record<Cote, T | null>
+const vide = <T,>(): ParCote<T> => ({ D: null, G: null })
+
+// ── Définition ───────────────────────────────────────────────────────────────
+
+export const DRAPEAUX_URGENCE = [
+  { id: 'selle', libelle: 'Anesthésie en selle (périnée, organes génitaux, face interne des cuisses)' },
+  { id: 'urinaire', libelle: 'Troubles urinaires récents (démarrage, vidange, sensation du passage, fuites)' },
+  { id: 'anorectal', libelle: 'Troubles anorectaux ou sexuels récents' },
+  { id: 'bilateral', libelle: 'Déficit des deux jambes, sciatique bilatérale ou alternante' },
+] as const
+
+export const DRAPEAUX_AVIS = [
+  { id: 'deficit', libelle: 'Déficit moteur coté 3 sur 5 ou moins, ou qui progresse' },
+  { id: 'general', libelle: 'Fièvre, altération de l’état général, amaigrissement, antécédent de cancer' },
+  { id: 'nocturne', libelle: 'Douleur nocturne non mécanique, insomniante' },
+  { id: 'fragilite', libelle: 'Traumatisme, ostéoporose, corticoïdes au long cours' },
+] as const
+
+export const MUSCLES = [
+  { id: 'flexion-hanche', racine: 'L2', libelle: 'Flexion de hanche' },
+  { id: 'quadriceps', racine: 'L3', libelle: 'Extension du genou' },
+  { id: 'tibial', racine: 'L4', libelle: 'Flexion dorsale de cheville, marche sur les talons' },
+  { id: 'hallux', racine: 'L5', libelle: 'Extension de l’hallux' },
+  { id: 'moyen-fessier', racine: 'L5', libelle: 'Abduction de hanche (moyen fessier)' },
+  { id: 'triceps', racine: 'S1', libelle: 'Dix relevés unipodaux sur la pointe' },
+] as const satisfies readonly { id: string; racine: Racine; libelle: string }[]
+
+export const REFLEXES = [
+  { id: 'rotulien', racines: ['L3', 'L4'], libelle: 'Rotulien' },
+  { id: 'achilleen', racines: ['S1'], libelle: 'Achilléen' },
+] as const satisfies readonly { id: string; racines: readonly Racine[]; libelle: string }[]
+
+export const ZONES = [
+  { id: 'L2', racine: 'L2', libelle: 'Face antérieure haute de la cuisse' },
+  { id: 'L3', racine: 'L3', libelle: 'Face antérieure de la cuisse, au-dessus du genou' },
+  { id: 'L4', racine: 'L4', libelle: 'Malléole médiale, face médiale de la jambe' },
+  { id: 'L5', racine: 'L5', libelle: 'Dos du pied, hallux' },
+  { id: 'S1', racine: 'S1', libelle: 'Bord latéral du pied, talon' },
+  { id: 'selle', racine: null, libelle: 'Périnée (selle)' },
+] as const satisfies readonly { id: string; racine: Racine | null; libelle: string }[]
+
+export const TESTS = [
+  { id: 'lasegue', racines: ['L5', 'S1'], libelle: 'Lasègue', angle: true },
+  { id: 'lasegue-croise', racines: ['L5', 'S1'], libelle: 'Lasègue croisé', angle: true },
+  { id: 'slump', racines: ['L5', 'S1'], libelle: 'Slump', angle: false },
+  { id: 'leri', racines: ['L2', 'L3', 'L4'], libelle: 'Léri (nerf fémoral)', angle: false },
+] as const satisfies readonly { id: string; racines: readonly Racine[]; libelle: string; angle: boolean }[]
+
+export type Sensibilite = 'N' | 'diminuee' | 'absente' | 'augmentee'
+export const LIBELLE_SENSIBILITE: Record<Sensibilite, string> = {
+  N: 'normale',
+  diminuee: 'diminuée',
+  absente: 'absente',
+  augmentee: 'augmentée',
+}
+export const LIBELLE_REFLEXE = ['aboli', 'diminué', 'normal', 'vif', 'polycinétique'] as const
+
+export type ResultatTest = {
+  /** positif = reproduit la douleur habituelle, modifié par la sensibilisation */
+  positif: boolean | null
+  angle: string
+}
+
+export type ExamenNeuro = {
+  cote: 'D' | 'G' | 'bilateral' | null
+  trajet: 'fesse-cuisse' | 'sous-genou' | 'pied' | null
+  /** Racines dont le territoire correspond à la douleur décrite. */
+  territoire: Racine[]
+  urgence: Record<string, boolean | null>
+  avis: Record<string, boolean | null>
+  force: Record<string, ParCote<number>>
+  reflexes: Record<string, ParCote<number>>
+  babinski: ParCote<boolean>
+  clonus: ParCote<boolean>
+  sensibilite: Record<string, ParCote<Sensibilite>>
+  tests: Record<string, Record<Cote, ResultatTest>>
+}
+
+export function examenVide(): ExamenNeuro {
+  return {
+    cote: null,
+    trajet: null,
+    territoire: [],
+    urgence: Object.fromEntries(DRAPEAUX_URGENCE.map((d) => [d.id, null])),
+    avis: Object.fromEntries(DRAPEAUX_AVIS.map((d) => [d.id, null])),
+    force: Object.fromEntries(MUSCLES.map((m) => [m.id, vide<number>()])),
+    reflexes: Object.fromEntries(REFLEXES.map((r) => [r.id, vide<number>()])),
+    babinski: vide<boolean>(),
+    clonus: vide<boolean>(),
+    sensibilite: Object.fromEntries(ZONES.map((z) => [z.id, vide<Sensibilite>()])),
+    tests: Object.fromEntries(
+      TESTS.map((t) => [t.id, { D: { positif: null, angle: '' }, G: { positif: null, angle: '' } }])
+    ),
+  }
+}
+
+// ── Analyse ──────────────────────────────────────────────────────────────────
+
+export type Analyse = {
+  urgence: string[]
+  avisRapide: string[]
+  central: boolean
+  forceMin: { valeur: number; muscle: string; cote: Cote } | null
+  /** Racines et côté, avec le nombre de plans concordants (2 ou 3). */
+  concordance: { racine: Racine; cote: Cote; plans: number; detail: string[] }[]
+}
+
+const cotesDouleur = (e: ExamenNeuro): Cote[] =>
+  e.cote === 'D' ? ['D'] : e.cote === 'G' ? ['G'] : ['D', 'G']
+
+/** Racines avec un déficit objectif (force, réflexe ou sensibilité) du côté donné. */
+function racinesDeficitaires(e: ExamenNeuro, cote: Cote): Set<Racine> {
+  const r = new Set<Racine>()
+  for (const m of MUSCLES) {
+    const v = e.force[m.id]?.[cote]
+    if (v != null && v < 5) r.add(m.racine)
+  }
+  for (const x of REFLEXES) {
+    const v = e.reflexes[x.id]?.[cote]
+    if (v != null && v < 2) x.racines.forEach((y) => r.add(y))
+  }
+  for (const z of ZONES) {
+    const v = e.sensibilite[z.id]?.[cote]
+    if (z.racine && v && v !== 'N') r.add(z.racine)
+  }
+  return r
+}
+
+/** Racines couvertes par un test neurodynamique positif du côté donné. */
+function racinesTest(e: ExamenNeuro, cote: Cote): Set<Racine> {
+  const r = new Set<Racine>()
+  for (const t of TESTS) {
+    // Le Lasègue croisé se fait sur la jambe saine et désigne le côté douloureux.
+    const cible: Cote = t.id === 'lasegue-croise' ? (cote === 'D' ? 'G' : 'D') : cote
+    if (e.tests[t.id]?.[cible]?.positif) t.racines.forEach((y) => r.add(y))
+  }
+  return r
+}
+
+export function analyser(e: ExamenNeuro): Analyse {
+  const urgence: string[] = DRAPEAUX_URGENCE.filter((d) => e.urgence[d.id]).map((d) => d.libelle)
+  const avisRapide: string[] = DRAPEAUX_AVIS.filter((d) => e.avis[d.id]).map((d) => d.libelle)
+
+  let forceMin: Analyse['forceMin'] = null
+  for (const m of MUSCLES) {
+    for (const c of ['D', 'G'] as Cote[]) {
+      const v = e.force[m.id]?.[c]
+      if (v != null && (forceMin === null || v < forceMin.valeur)) forceMin = { valeur: v, muscle: m.libelle, cote: c }
+    }
+  }
+  if (forceMin && forceMin.valeur <= 3 && !avisRapide.includes(DRAPEAUX_AVIS[0].libelle)) {
+    avisRapide.unshift(`Force à ${forceMin.valeur} sur 5 (${forceMin.muscle.toLowerCase()}, ${nomCote(forceMin.cote)})`)
+  }
+
+  // Un réflexe vif seul ne suffit pas : c'est Babinski ou le clonus qui signent l'atteinte centrale.
+  const central = !!(e.babinski.D || e.babinski.G || e.clonus.D || e.clonus.G)
+
+  const concordance: Analyse['concordance'] = []
+  for (const c of cotesDouleur(e)) {
+    const deficit = racinesDeficitaires(e, c)
+    const test = racinesTest(e, c)
+    for (const r of RACINES) {
+      const detail: string[] = []
+      if (e.territoire.includes(r)) detail.push('topographie')
+      if (test.has(r)) detail.push('test neurodynamique')
+      if (deficit.has(r)) detail.push('déficit')
+      if (detail.length >= 2) concordance.push({ racine: r, cote: c, plans: detail.length, detail })
+    }
+  }
+  concordance.sort((a, b) => b.plans - a.plans)
+
+  return { urgence, avisRapide, central, forceMin, concordance }
+}
+
+// ── Compte rendu ─────────────────────────────────────────────────────────────
+
+const nomCote = (c: Cote) => (c === 'D' ? 'droite' : 'gauche')
+
+function deuxCotes<T>(v: ParCote<T>, f: (x: T) => string): string {
+  if (v.D != null && v.G != null && f(v.D) === f(v.G)) return `${f(v.D)} des deux côtés`
+  return [v.D != null ? `D ${f(v.D)}` : null, v.G != null ? `G ${f(v.G)}` : null].filter(Boolean).join(', ')
+}
+
+const teste = <T,>(v: ParCote<T> | undefined): v is ParCote<T> => !!v && (v.D != null || v.G != null)
+
+/**
+ * Compte rendu en texte simple, prêt à insérer dans l'examen. Seul ce qui a
+ * été testé apparaît ; les valeurs normales sont regroupées.
+ */
+export function compteRendu(e: ExamenNeuro): string {
+  const a = analyser(e)
+  const l: string[] = ['Examen neurologique lombaire']
+
+  const trajet = { 'fesse-cuisse': 'fesse et cuisse', 'sous-genou': 'sous le genou', pied: 'jusqu’au pied' }
+  const contexte = [
+    e.cote ? `côté ${e.cote === 'bilateral' ? 'bilatéral' : e.cote === 'D' ? 'droit' : 'gauche'}` : null,
+    e.trajet ? `douleur ${trajet[e.trajet]}` : null,
+    e.territoire.length ? `territoire ${e.territoire.join(', ')}` : null,
+  ].filter(Boolean)
+  if (contexte.length) l.push(`Topographie : ${contexte.join(', ')}.`)
+
+  const urgenceTeste = DRAPEAUX_URGENCE.some((d) => e.urgence[d.id] != null)
+  const avisTeste = DRAPEAUX_AVIS.some((d) => e.avis[d.id] != null)
+  if (a.urgence.length) l.push(`DRAPEAUX ROUGES (urgences le jour même) : ${a.urgence.join(' ; ')}.`)
+  else if (urgenceTeste) l.push('Pas de signe de queue de cheval à l’interrogatoire.')
+  const avis = DRAPEAUX_AVIS.filter((d) => e.avis[d.id]).map((d) => d.libelle)
+  if (avis.length) l.push(`Drapeaux rouges (avis médical rapide) : ${avis.join(' ; ')}.`)
+  else if (avisTeste) l.push('Pas d’autre drapeau rouge.')
+
+  const force = MUSCLES.filter((m) => teste(e.force[m.id]))
+  if (force.length) {
+    const anormaux = force.filter((m) => (['D', 'G'] as Cote[]).some((c) => (e.force[m.id][c] ?? 5) < 5))
+    const details = anormaux.map((m) => `${m.libelle.toLowerCase()} (${m.racine}) ${deuxCotes(e.force[m.id], (v) => `${v}/5`)}`)
+    l.push(
+      details.length
+        ? `Force : ${details.join(' ; ')}${anormaux.length < force.length ? ' ; autres groupes testés à 5/5' : ''}.`
+        : 'Force : 5/5 sur les groupes testés.'
+    )
+  }
+
+  const reflexes = REFLEXES.filter((x) => teste(e.reflexes[x.id]))
+  const signes: string[] = reflexes.map(
+    (x) => `${x.libelle.toLowerCase()} ${deuxCotes(e.reflexes[x.id], (v) => LIBELLE_REFLEXE[v] ?? String(v))}`
+  )
+  if (teste(e.babinski)) signes.push(`Babinski ${deuxCotes(e.babinski, (v) => (v ? 'positif' : 'négatif'))}`)
+  if (teste(e.clonus)) signes.push(`clonus ${deuxCotes(e.clonus, (v) => (v ? 'présent' : 'absent'))}`)
+  if (signes.length) l.push(`Réflexes : ${signes.join(' ; ')}.`)
+
+  const zones = ZONES.filter((z) => teste(e.sensibilite[z.id]))
+  if (zones.length) {
+    const anormales = zones.filter((z) => (['D', 'G'] as Cote[]).some((c) => (e.sensibilite[z.id][c] ?? 'N') !== 'N'))
+    l.push(
+      anormales.length
+        ? `Sensibilité : ${anormales
+            .map((z) => `${z.racine ?? 'selle'} ${deuxCotes(e.sensibilite[z.id], (v) => LIBELLE_SENSIBILITE[v])}`)
+            .join(' ; ')}${anormales.length < zones.length ? ' ; autres territoires normaux' : ''}.`
+        : 'Sensibilité normale dans les territoires testés.'
+    )
+  }
+
+  const tests: string[] = []
+  for (const t of TESTS) {
+    for (const c of ['D', 'G'] as Cote[]) {
+      const r = e.tests[t.id]?.[c]
+      if (!r || r.positif == null) continue
+      const angle = t.angle && r.positif && r.angle.trim() ? ` à ${r.angle.trim().replace(/°?$/, '°')}` : ''
+      tests.push(`${t.libelle} ${c} ${r.positif ? `positif${angle}` : 'négatif'}`)
+    }
+  }
+  if (tests.length) l.push(`Tests neurodynamiques : ${tests.join(' ; ')}.`)
+
+  const synthese: string[] = []
+  if (a.urgence.length) synthese.push('suspicion de syndrome de la queue de cheval : urgences le jour même')
+  if (a.central) synthese.push('signes centraux : ce n’est pas une atteinte radiculaire lombaire, avis médical')
+  const trois = a.concordance.filter((x) => x.plans === 3)
+  if (trois.length) {
+    synthese.push(
+      `atteinte radiculaire ${trois.map((x) => `${x.racine} ${nomCote(x.cote)}`).join(' et ')} (topographie, test et déficit concordants)`
+    )
+  } else if (a.concordance.length) {
+    const x = a.concordance[0]
+    synthese.push(`orientation ${x.racine} ${nomCote(x.cote)} sur deux plans (${x.detail.join(', ')})`)
+  }
+  if (a.forceMin && a.forceMin.valeur < 5) {
+    synthese.push(`force la plus basse ${a.forceMin.valeur}/5 (${a.forceMin.muscle.toLowerCase()}, ${nomCote(a.forceMin.cote)})`)
+  }
+  if (synthese.length) l.push(`Synthèse : ${synthese.join(' ; ')}.`)
+
+  return l.join('\n')
+}
