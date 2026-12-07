@@ -30,16 +30,29 @@ describe('examen neurologique lombaire', () => {
     expect(a.concordance[0]).toMatchObject({ racine: 'L5', cote: 'D', plans: 3 })
   })
 
-  it('rédige un compte rendu qui ne détaille que l’anormal', () => {
+  it('rédige un compte rendu aéré : conclusion d’abord, une ligne par anomalie', () => {
     const t = compteRendu(radiculopathieL5Droite())
+    const lignes = t.split('\n')
+    expect(lignes[2]).toMatch(/^Conclusion : Atteinte radiculaire L5 droite \(topographie, test et déficit concordants\)/)
     expect(t).toContain('Topographie : côté droit, douleur jusqu’au pied, territoire L5.')
-    expect(t).toContain('Pas de signe de queue de cheval')
-    expect(t).toContain('extension de l’hallux (L5) D 4/5, G 5/5 ; autres groupes testés à 5/5')
-    expect(t).toContain('rotulien normal des deux côtés')
-    expect(t).toContain('Sensibilité : L5 D diminuée, G normale ; autres territoires normaux')
-    expect(t).toContain('Lasègue D positif à 45°')
-    expect(t).toContain('atteinte radiculaire L5 droite (topographie, test et déficit concordants)')
+    expect(t).toContain('Drapeaux rouges : pas de signe de queue de cheval.')
+    expect(t).toContain('Force :\n  ↓ Extension de l’hallux (L5) : D 4/5, G 5/5\n  • autres groupes testés à 5/5')
+    expect(t).toContain('Réflexes : normaux (rotulien, achilléen, Babinski négatif).')
+    expect(t).toContain('  ↓ L5 (dos du pied, hallux) : D diminuée, G normale')
+    expect(t).toContain('  + Lasègue D : positif à 45°')
+    expect(t).toContain('  − Lasègue G : négatif')
+    // Sections séparées par une ligne vide.
+    expect(t.split('\n\n').length).toBeGreaterThanOrEqual(6)
     expect(t).not.toMatch(/[–—]/)
+  })
+
+  it('résume en une ligne ce qui est entièrement normal', () => {
+    const e = radiculopathieL5Droite()
+    e.force['hallux'] = { D: 5, G: 5 }
+    e.sensibilite['L5'] = { D: 'N', G: 'N' }
+    const t = compteRendu(e)
+    expect(t).toContain('Force : 5/5 sur les groupes testés.')
+    expect(t).toContain('Sensibilité : normale dans les territoires testés.')
   })
 
   it('alerte sur un signe de queue de cheval', () => {

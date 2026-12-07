@@ -207,7 +207,27 @@ const teste = <T,>(v: ParCote<T> | undefined): v is ParCote<T> => !!v && (v.D !=
  */
 export function compteRendu(e: ExamenNeuro): string {
   const a = analyser(e)
-  const l: string[] = ['Examen neurologique lombaire']
+  const titre = 'Examen neurologique lombaire'
+  const blocs: string[][] = []
+  const COTES = ['D', 'G'] as Cote[]
+
+  // Conclusion d'abord : c'est la ligne qu'on relit.
+  const synthese: string[] = []
+  if (a.urgence.length) synthese.push('⚠ SUSPICION DE SYNDROME DE LA QUEUE DE CHEVAL : urgences le jour même')
+  if (a.central) synthese.push('⚠ Signes centraux : ce n’est pas une atteinte radiculaire lombaire, avis médical')
+  const trois = a.concordance.filter((x) => x.plans === 3)
+  if (trois.length) {
+    synthese.push(
+      `Atteinte radiculaire ${trois.map((x) => `${x.racine} ${nomCote(x.cote)}`).join(' et ')} (topographie, test et déficit concordants)`
+    )
+  } else if (a.concordance.length) {
+    const x = a.concordance[0]
+    synthese.push(`Orientation ${x.racine} ${nomCote(x.cote)} sur deux plans (${x.detail.join(', ')})`)
+  }
+  if (a.forceMin && a.forceMin.valeur < 5) {
+    synthese.push(`Force la plus basse ${a.forceMin.valeur}/5 (${a.forceMin.muscle.toLowerCase()}, ${nomCote(a.forceMin.cote)})`)
+  }
+  if (synthese.length) blocs.push([`Conclusion : ${synthese.join('. ')}.`])
 
   const trajet = { 'fesse-cuisse': 'fesse et cuisse', 'sous-genou': 'sous le genou', pied: 'jusqu’au pied' }
   const contexte = [
@@ -215,76 +235,89 @@ export function compteRendu(e: ExamenNeuro): string {
     e.trajet ? `douleur ${trajet[e.trajet]}` : null,
     e.territoire.length ? `territoire ${e.territoire.join(', ')}` : null,
   ].filter(Boolean)
-  if (contexte.length) l.push(`Topographie : ${contexte.join(', ')}.`)
+  const generalites: string[] = []
+  if (contexte.length) generalites.push(`Topographie : ${contexte.join(', ')}.`)
 
   const urgenceTeste = DRAPEAUX_URGENCE.some((d) => e.urgence[d.id] != null)
   const avisTeste = DRAPEAUX_AVIS.some((d) => e.avis[d.id] != null)
-  if (a.urgence.length) l.push(`DRAPEAUX ROUGES (urgences le jour même) : ${a.urgence.join(' ; ')}.`)
-  else if (urgenceTeste) l.push('Pas de signe de queue de cheval à l’interrogatoire.')
   const avis = DRAPEAUX_AVIS.filter((d) => e.avis[d.id]).map((d) => d.libelle)
-  if (avis.length) l.push(`Drapeaux rouges (avis médical rapide) : ${avis.join(' ; ')}.`)
-  else if (avisTeste) l.push('Pas d’autre drapeau rouge.')
+  if (a.urgence.length || avis.length) {
+    generalites.push('Drapeaux rouges :')
+    for (const u of a.urgence) generalites.push(`  ⚠ ${u} (urgences le jour même)`)
+    for (const u of avis) generalites.push(`  ⚠ ${u} (avis médical rapide)`)
+  } else if (urgenceTeste || avisTeste) {
+    generalites.push(
+      `Drapeaux rouges : ${[urgenceTeste ? 'pas de signe de queue de cheval' : null, avisTeste ? 'pas d’autre drapeau rouge' : null]
+        .filter(Boolean)
+        .join(', ')}.`
+    )
+  }
+  if (generalites.length) blocs.push(generalites)
+
+  /** Une section : une ligne si tout est normal, sinon une ligne par anomalie. */
+  const section = (nom: string, testes: number, anomalies: string[], normaux: string[], toutNormal: string) => {
+    if (!testes) return
+    if (!anomalies.length) return blocs.push([`${nom} : ${toutNormal}.`])
+    blocs.push([`${nom} :`, ...anomalies.map((x) => (x.startsWith('⚠') ? `  ${x}` : `  ↓ ${x}`)), ...(normaux.length ? [`  • ${normaux.join(', ')}`] : [])])
+  }
 
   const force = MUSCLES.filter((m) => teste(e.force[m.id]))
-  if (force.length) {
-    const anormaux = force.filter((m) => (['D', 'G'] as Cote[]).some((c) => (e.force[m.id][c] ?? 5) < 5))
-    const details = anormaux.map((m) => `${m.libelle.toLowerCase()} (${m.racine}) ${deuxCotes(e.force[m.id], (v) => `${v}/5`)}`)
-    l.push(
-      details.length
-        ? `Force : ${details.join(' ; ')}${anormaux.length < force.length ? ' ; autres groupes testés à 5/5' : ''}.`
-        : 'Force : 5/5 sur les groupes testés.'
-    )
-  }
+  const forceBas = force.filter((m) => COTES.some((c) => (e.force[m.id][c] ?? 5) < 5))
+  section(
+    'Force',
+    force.length,
+    forceBas.map((m) => `${m.libelle} (${m.racine}) : ${deuxCotes(e.force[m.id], (v) => `${v}/5`)}`),
+    forceBas.length && forceBas.length < force.length ? ['autres groupes testés à 5/5'] : [],
+    '5/5 sur les groupes testés'
+  )
 
   const reflexes = REFLEXES.filter((x) => teste(e.reflexes[x.id]))
-  const signes: string[] = reflexes.map(
-    (x) => `${x.libelle.toLowerCase()} ${deuxCotes(e.reflexes[x.id], (v) => LIBELLE_REFLEXE[v] ?? String(v))}`
+  const reflexeAnormal = (x: (typeof REFLEXES)[number]) => COTES.some((c) => e.reflexes[x.id][c] != null && e.reflexes[x.id][c] !== 2)
+  const reflexesAnormaux = reflexes.filter(reflexeAnormal)
+  const centraux: string[] = []
+  const centrauxNormaux: string[] = []
+  if (teste(e.babinski)) {
+    if (COTES.some((c) => e.babinski[c])) centraux.push(`⚠ Babinski : ${deuxCotes(e.babinski, (v) => (v ? 'positif' : 'négatif'))}`)
+    else centrauxNormaux.push('Babinski négatif')
+  }
+  if (teste(e.clonus)) {
+    if (COTES.some((c) => e.clonus[c])) centraux.push(`⚠ Clonus : ${deuxCotes(e.clonus, (v) => (v ? 'présent' : 'absent'))}`)
+    else centrauxNormaux.push('pas de clonus')
+  }
+  const reflexesNormaux = reflexes.filter((x) => !reflexeAnormal(x)).map((x) => `${x.libelle.toLowerCase()} normal`)
+  section(
+    'Réflexes',
+    reflexes.length + centraux.length + centrauxNormaux.length,
+    [
+      ...reflexesAnormaux.map((x) => `${x.libelle} : ${deuxCotes(e.reflexes[x.id], (v) => LIBELLE_REFLEXE[v] ?? String(v))}`),
+      ...centraux,
+    ],
+    [...reflexesNormaux, ...centrauxNormaux],
+    `normaux (${[...reflexes.map((x) => x.libelle.toLowerCase()), ...centrauxNormaux].join(', ')})`
   )
-  if (teste(e.babinski)) signes.push(`Babinski ${deuxCotes(e.babinski, (v) => (v ? 'positif' : 'négatif'))}`)
-  if (teste(e.clonus)) signes.push(`clonus ${deuxCotes(e.clonus, (v) => (v ? 'présent' : 'absent'))}`)
-  if (signes.length) l.push(`Réflexes : ${signes.join(' ; ')}.`)
 
   const zones = ZONES.filter((z) => teste(e.sensibilite[z.id]))
-  if (zones.length) {
-    const anormales = zones.filter((z) => (['D', 'G'] as Cote[]).some((c) => (e.sensibilite[z.id][c] ?? 'N') !== 'N'))
-    l.push(
-      anormales.length
-        ? `Sensibilité : ${anormales
-            .map((z) => `${z.racine ?? 'selle'} ${deuxCotes(e.sensibilite[z.id], (v) => LIBELLE_SENSIBILITE[v])}`)
-            .join(' ; ')}${anormales.length < zones.length ? ' ; autres territoires normaux' : ''}.`
-        : 'Sensibilité normale dans les territoires testés.'
-    )
-  }
+  const zonesAnormales = zones.filter((z) => COTES.some((c) => (e.sensibilite[z.id][c] ?? 'N') !== 'N'))
+  section(
+    'Sensibilité',
+    zones.length,
+    zonesAnormales.map((z) => `${z.racine ?? 'Selle'} (${z.libelle.toLowerCase()}) : ${deuxCotes(e.sensibilite[z.id], (v) => LIBELLE_SENSIBILITE[v])}`),
+    zonesAnormales.length && zonesAnormales.length < zones.length ? ['autres territoires normaux'] : [],
+    'normale dans les territoires testés'
+  )
 
   const tests: string[] = []
   for (const t of TESTS) {
-    for (const c of ['D', 'G'] as Cote[]) {
+    for (const c of COTES) {
       const r = e.tests[t.id]?.[c]
       if (!r || r.positif == null) continue
       const angle = t.angle && r.positif && r.angle.trim() ? ` à ${r.angle.trim().replace(/°?$/, '°')}` : ''
-      tests.push(`${t.libelle} ${c} ${r.positif ? `positif${angle}` : 'négatif'}`)
+      tests.push(`  ${r.positif ? '+' : '−'} ${t.libelle} ${c} : ${r.positif ? `positif${angle}` : 'négatif'}`)
     }
   }
-  if (tests.length) l.push(`Tests neurodynamiques : ${tests.join(' ; ')}.`)
+  if (tests.length) blocs.push(['Tests neurodynamiques :', ...tests])
 
-  const synthese: string[] = []
-  if (a.urgence.length) synthese.push('suspicion de syndrome de la queue de cheval : urgences le jour même')
-  if (a.central) synthese.push('signes centraux : ce n’est pas une atteinte radiculaire lombaire, avis médical')
-  const trois = a.concordance.filter((x) => x.plans === 3)
-  if (trois.length) {
-    synthese.push(
-      `atteinte radiculaire ${trois.map((x) => `${x.racine} ${nomCote(x.cote)}`).join(' et ')} (topographie, test et déficit concordants)`
-    )
-  } else if (a.concordance.length) {
-    const x = a.concordance[0]
-    synthese.push(`orientation ${x.racine} ${nomCote(x.cote)} sur deux plans (${x.detail.join(', ')})`)
-  }
-  if (a.forceMin && a.forceMin.valeur < 5) {
-    synthese.push(`force la plus basse ${a.forceMin.valeur}/5 (${a.forceMin.muscle.toLowerCase()}, ${nomCote(a.forceMin.cote)})`)
-  }
-  if (synthese.length) l.push(`Synthèse : ${synthese.join(' ; ')}.`)
-
-  return l.join('\n')
+  return [titre, ...blocs.map((b) => b.join('\n'))].join('\n\n')
 }
 
 // ── Réception depuis le téléphone ────────────────────────────────────────────
