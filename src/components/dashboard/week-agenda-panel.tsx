@@ -4,7 +4,8 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { formatDistanceToNow } from 'date-fns'
 import { fr } from 'date-fns/locale'
-import { CalendarDays, Check, FolderOpen, Play, RotateCcw, UserSearch } from 'lucide-react'
+import { CalendarDays, Check, FolderOpen, PanelTop, Play, RotateCcw, UserSearch } from 'lucide-react'
+import { openPatientTabs } from '@/components/layout/patient-tabs'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -397,6 +398,11 @@ export function WeekAgendaPanel({ size }: { size: 1 | 2 | 3 }) {
     0
   )
   const firstReviewDay = week.days.find((day) => day >= today && (days[day] ?? []).some((entry) => !entry.inPlan && !entry.handled))
+  // Patients du jour reliés à un dossier, dans l'ordre des rendez-vous, sans doublon
+  const todayPatients = (days[today] ?? [])
+    .filter((entry) => entry.patientId && !entry.ignored)
+    .filter((entry, index, list) => list.findIndex((other) => other.patientId === entry.patientId) === index)
+    .map((entry) => ({ id: entry.patientId!, first_name: entry.firstName, last_name: entry.lastName }))
   // Samedi et dimanche seulement s'ils ont des rendez-vous
   const shownDays = week.days.filter((day, index) => index < 5 || (days[day]?.length ?? 0) > 0)
 
@@ -417,11 +423,25 @@ export function WeekAgendaPanel({ size }: { size: 1 | 2 | 3 }) {
             <span className="inline-flex items-center gap-1.5"><span className="rounded bg-primary/10 px-1 text-[10px] font-semibold uppercase text-primary">1re</span>Premier rendez-vous</span>
           </span>
         )}
+        {todayPatients.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              const upcoming = (days[today] ?? []).find((entry) => entry.patientId && !entry.ignored && !entry.seen && !isOver(entry, Date.now()))
+              openPatientTabs({ patients: todayPatients, focusId: upcoming?.patientId ?? todayPatients[0].id })
+            }}
+            title="Un onglet par patient du jour, dans l’ordre des rendez-vous"
+            className="ml-auto inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+          >
+            <PanelTop className="h-4 w-4" />
+            Ouvrir en onglets
+          </button>
+        )}
         {toReview > 0 && (
           <button
             type="button"
             onClick={() => setReviewDay(firstReviewDay ?? today)}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-medium text-warning hover:underline"
+            className={cn(todayPatients.length === 0 && 'ml-auto', 'inline-flex items-center gap-1.5 rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-medium text-warning hover:underline')}
           >
             {toReview} à vérifier
           </button>

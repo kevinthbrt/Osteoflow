@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   parseDoctolibAppointments,
+  isExcludedStatus,
   matchPatient,
   normalizeName,
   hasSimilarPatient,
@@ -55,6 +56,19 @@ describe('parseDoctolibAppointments', () => {
       ],
     })
     expect(result.map((r) => r.doctolibId)).toEqual(['ok'])
+  })
+
+  it('écarte les patients absents, même excusés', () => {
+    const result = parseDoctolibAppointments([
+      appointment({ id: 'ok', start_date: '2026-12-17T09:00:00+01:00' }),
+      appointment({ id: 'absent', status: 'no_show' }),
+      appointment({ id: 'excuse', status: 'no_show_but_ok' }),
+      appointment({ id: 'majuscules', status: 'NO_SHOW' }),
+      appointment({ id: 'drapeau', no_show: true }),
+    ])
+    expect(result.map((r) => r.doctolibId)).toEqual(['ok'])
+    expect(isExcludedStatus('confirmed')).toBe(false)
+    expect(isExcludedStatus(null)).toBe(false)
   })
 
   it('ignore une date de naissance mal formée et les doublons', () => {

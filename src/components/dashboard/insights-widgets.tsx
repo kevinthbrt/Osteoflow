@@ -16,6 +16,7 @@ function Skeleton() {
 // Rampe séquentielle (une teinte, du clair au foncé)
 const SHADES = ['var(--heat-0)', '#b6d5f8', '#6aabf1', '#257de0', '#0e3d7e']
 const dayFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+const monthFmt = new Intl.DateTimeFormat('fr-FR', { month: 'short' })
 
 export function ActivityWidget({ insights }: { insights: DashboardInsights | null }) {
   const days = insights?.activity.days ?? []
@@ -24,34 +25,56 @@ export function ActivityWidget({ insights }: { insights: DashboardInsights | nul
   const level = (n: number) => (n === 0 ? 0 : Math.min(4, 1 + Math.floor(((n - 1) / max) * 4)))
   return (
     <DashCard className="h-full pb-5 [--heat-0:theme(colors.slate.100)] dark:[--heat-0:theme(colors.slate.800)]" aria-labelledby="activity-title">
-      <CardHeading id="activity-title" icon={Activity} tint="slate" title="Activité sur 6 mois">
-        {insights && <span className="text-xs text-muted-foreground">{insights.activityTotal} séance{insights.activityTotal > 1 ? 's' : ''}</span>}
-      </CardHeading>
+      <CardHeading id="activity-title" icon={Activity} tint="slate" title="Activité sur 6 mois" />
       {!insights ? <Skeleton /> : (
-        <div className="px-5 pt-4">
-          <div className="flex gap-[3px] overflow-hidden">
-            {days.map((week, w) => (
-              <div key={w} className="grid flex-1 grid-rows-6 gap-[3px]">
-                {week.map((n, d) => {
-                  const date = new Date(start!)
-                  date.setDate(date.getDate() + w * 7 + d)
-                  return (
-                    <span
-                      key={d}
-                      title={`${dayFmt.format(date)} : ${n} séance${n > 1 ? 's' : ''}`}
-                      className="aspect-square min-w-0 rounded-[3px]"
-                      style={{ background: SHADES[level(n)] }}
-                    />
-                  )
-                })}
-              </div>
-            ))}
+        <div className="px-5 pt-3">
+          <p className="mb-3 text-xs text-muted-foreground">
+            Une case par jour, une colonne par semaine : plus la case est foncée, plus vous avez vu de patients ce jour-là.
+          </p>
+          <div className="grid grid-cols-[14px_1fr] gap-x-1.5">
+            <span />
+            <div className="relative mb-1 h-4 text-[10.5px] text-muted-foreground">
+              {days.map((_, w) => {
+                const monday = new Date(start!)
+                monday.setDate(monday.getDate() + w * 7)
+                const previous = new Date(monday)
+                previous.setDate(previous.getDate() - 7)
+                if (w > 0 && previous.getMonth() === monday.getMonth()) return null
+                if (w === 0 && monday.getDate() > 20) return null
+                return (
+                  <span key={w} className="absolute top-0" style={{ left: `${(w / days.length) * 100}%` }}>
+                    {monthFmt.format(monday).replace('.', '')}
+                  </span>
+                )
+              })}
+            </div>
+            <div className="grid grid-rows-6 gap-[3px] text-[9.5px] leading-none text-muted-foreground">
+              {['L', 'M', 'M', 'J', 'V', 'S'].map((d, i) => <span key={i} className="flex items-center">{i % 2 === 0 ? d : ''}</span>)}
+            </div>
+            <div className="flex gap-[3px] overflow-hidden">
+              {days.map((week, w) => (
+                <div key={w} className="grid flex-1 grid-rows-6 gap-[3px]">
+                  {week.map((n, d) => {
+                    const date = new Date(start!)
+                    date.setDate(date.getDate() + w * 7 + d)
+                    return (
+                      <span
+                        key={d}
+                        title={`${dayFmt.format(date)} : ${n} séance${n > 1 ? 's' : ''}`}
+                        className="aspect-square min-w-0 rounded-[3px]"
+                        style={{ background: SHADES[level(n)] }}
+                      />
+                    )
+                  })}
+                </div>
+              ))}
+            </div>
           </div>
           <div className="mt-3 flex items-center gap-1 text-[11.5px] text-muted-foreground">
-            Moins
+            0
             {SHADES.map((c) => <span key={c} className="h-2.5 w-2.5 rounded-[3px]" style={{ background: c }} />)}
-            Plus
-            <span className="ml-auto">Du lundi au samedi</span>
+            {max} séances
+            <span className="ml-auto">{insights.activityTotal} en 6 mois</span>
           </div>
         </div>
       )}

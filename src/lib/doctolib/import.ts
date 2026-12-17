@@ -12,6 +12,8 @@ export interface RawDoctolibAppointment {
   id?: unknown
   type?: unknown
   status?: unknown
+  no_show?: unknown
+  noshow?: unknown
   start_date?: unknown
   end_date?: unknown
   patient?: {
@@ -39,8 +41,17 @@ export interface DoctolibAppointment {
   email: string | null
 }
 
-/** Statuts Doctolib qui ne correspondent pas à un patient attendu. */
-const EXCLUDED_STATUSES = new Set(['deleted', 'cancelled', 'canceled', 'no_show', 'rejected'])
+/**
+ * Statuts Doctolib qui ne correspondent pas à un patient attendu : annulé,
+ * supprimé, refusé, ou patient absent (« no_show », « no_show_but_ok » pour
+ * une absence excusée). On reconnaît les variantes par leur racine plutôt
+ * qu'une liste exacte, Doctolib n'en publiant pas.
+ */
+const EXCLUDED_STATUS = /^(deleted|cancel+ed|rejected|no_?show|absen)/
+
+export function isExcludedStatus(status: string | null): boolean {
+  return !!status && EXCLUDED_STATUS.test(status.toLowerCase())
+}
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -62,7 +73,7 @@ export function parseDoctolibAppointments(raw: unknown): DoctolibAppointment[] {
     if (!item || typeof item !== 'object') continue
     if (item.type !== undefined && item.type !== 'appt') continue
     const status = text(item.status)
-    if (status && EXCLUDED_STATUSES.has(status)) continue
+    if (isExcludedStatus(status) || item.no_show === true || item.noshow === true) continue
     const start = text(item.start_date)
     const firstName = text(item.patient?.first_name)
     const lastName = text(item.patient?.last_name)
