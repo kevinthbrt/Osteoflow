@@ -20,8 +20,9 @@ import {
  * Météo du jour. `variant="greeting"` l'affiche dans la ligne d'accueil du
  * tableau de bord, en plus grand et toujours visible.
  */
-export function HeaderWeather({ variant = 'chip' }: { variant?: 'chip' | 'greeting' } = {}) {
-  const greeting = variant === 'greeting'
+export function HeaderWeather({ variant = 'chip' }: { variant?: 'chip' | 'greeting' | 'hero' } = {}) {
+  const hero = variant === 'hero'
+  const greeting = variant === 'greeting' || hero
   const [weather, setWeather] = useState<WeatherData | null>(null)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -95,7 +96,9 @@ export function HeaderWeather({ variant = 'chip' }: { variant?: 'chip' | 'greeti
         <button
           type="button"
           title={weather ? 'Changer de ville' : 'Afficher la météo de votre ville'}
-          className={greeting
+          className={hero
+            ? 'flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[12.5px] text-slate-100 backdrop-blur hover:bg-white/15 transition-colors cursor-pointer select-none'
+            : greeting
             ? 'flex items-center gap-1.5 rounded-lg px-2 py-1 text-base hover:bg-muted transition-colors cursor-pointer select-none'
             : 'hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm hover:bg-accent/50 transition-colors cursor-pointer select-none'}
         >
@@ -103,16 +106,16 @@ export function HeaderWeather({ variant = 'chip' }: { variant?: 'chip' | 'greeti
             <span className="text-xs text-muted-foreground animate-pulse">…</span>
           ) : weather && weatherInfo ? (
             <>
-              <span className={greeting ? 'text-xl leading-none' : 'text-base leading-none'} role="img" aria-label={weatherInfo.label}>
+              <span className={hero ? 'text-base leading-none' : greeting ? 'text-xl leading-none' : 'text-base leading-none'} role="img" aria-label={weatherInfo.label}>
                 {weatherInfo.emoji}
               </span>
               <span className="font-medium tabular-nums">{weather.temperature}°</span>
-              <span className={greeting ? 'text-muted-foreground text-sm truncate max-w-[160px]' : 'text-muted-foreground text-xs hidden lg:block truncate max-w-[90px]'}>
+              <span className={hero ? 'text-slate-300 truncate max-w-[160px]' : greeting ? 'text-muted-foreground text-sm truncate max-w-[160px]' : 'text-muted-foreground text-xs hidden lg:block truncate max-w-[90px]'}>
                 {weather.cityName}
               </span>
             </>
           ) : (
-            <span className="text-xs text-muted-foreground flex items-center gap-1.5 border border-dashed border-border/60 rounded-lg px-2 py-0.5">
+            <span className={hero ? 'flex items-center gap-1.5 text-slate-200' : 'text-xs text-muted-foreground flex items-center gap-1.5 border border-dashed border-border/60 rounded-lg px-2 py-0.5'}>
               <MapPin className="h-3 w-3" />
               {hasLocation ? 'Météo…' : 'Météo'}
             </span>

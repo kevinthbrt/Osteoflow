@@ -1,37 +1,42 @@
 'use client'
 
 import { BanniereNoel } from '@/components/noel/noel'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronRight,
+  ClipboardList,
   EyeOff,
   GripVertical,
   LayoutGrid,
+  MailCheck,
+  MessageSquare,
   Plus,
+  Receipt,
   RotateCcw,
-  X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn, formatCurrency } from '@/lib/utils'
 
 import { VideoWidget } from './widgets/video-widget'
-import { ProgressWidget } from './widgets/progress-widget'
 import { ReviewWidget, FeaturedFormationWidget, type WidgetsData } from './widgets/osteoupgrade-widgets'
 import { FlashcardsWidget } from './widgets/flashcards-widget'
 import { OsteoUpgradeUpsellWidget } from './widgets/osteoupgrade-upsell'
 import { RelaunchWidget } from './widgets/relaunch-widget'
-import { ProfileCompletionWidget } from './profile-completion-widget'
-import { TodayPanel, type TodaySummary } from './today-panel'
+import { TodayPanel, useTodayPlan } from './today-panel'
 import { WeekAgendaPanel } from './week-agenda-panel'
-import { TUTORIALS } from '@/lib/tutorials/links'
-import { DoctolibAnnouncement } from '@/components/doctolib/doctolib-announcement'
+import { DashboardHero } from './dashboard-hero'
+import { KpiStrip } from './kpi-strip'
+import { ObjectivesPanel } from './objectives-panel'
+import { ActivityWidget, FeedbackWidget, MotifsWidget } from './insights-widgets'
+import { CardHeading, DashCard, IconBadge, type Tint } from './dash-ui'
 import { useDoctolibFeature } from '@/lib/doctolib/use-doctolib-feature'
-import { HeaderWeather } from '@/components/layout/header-weather'
-import { openCommandPalette } from '@/components/layout/command-palette'
 import { useEntitlements } from '@/hooks/use-entitlements'
+import type { DashboardInsights } from '@/lib/dashboard/insights'
+import { computeProgress, type ObjectivesData } from '@/lib/dashboard/objectives'
 
 import type { Practitioner } from '@/types/database'
 
@@ -68,7 +73,7 @@ interface DashboardProps {
  * ordre, largeur (1, 2 ou 3 colonnes) et visibilité. La disposition est
  * mémorisée sur ce poste.
  */
-type BlockId = 'today' | 'agenda' | 'todo' | 'osteoupgrade' | 'review' | 'video' | 'relaunch' | 'progress'
+type BlockId = 'today' | 'agenda' | 'todo' | 'osteoupgrade' | 'review' | 'video' | 'relaunch' | 'progress' | 'activity' | 'motifs' | 'feedback'
 type BlockSize = 1 | 2 | 3
 
 interface BlockLayout {
@@ -85,22 +90,27 @@ const BLOCKS: Record<BlockId, { label: string; needsOsteoUpgrade?: boolean; need
   review: { label: 'Revue et formation à la une', needsOsteoUpgrade: true },
   video: { label: 'Vidéo de pratique', needsOsteoUpgrade: true },
   relaunch: { label: 'Relances patients' },
-  progress: { label: 'Progression' },
+  progress: { label: 'Objectifs' },
+  activity: { label: 'Activité sur 6 mois', visibleWhenNew: true },
+  motifs: { label: 'Motifs du mois', visibleWhenNew: true },
+  feedback: { label: 'Retours J+7', visibleWhenNew: true },
 }
 
 const DEFAULT_LAYOUT: BlockLayout[] = [
   { id: 'today', size: 2, hidden: false },
   { id: 'todo', size: 1, hidden: false },
   { id: 'agenda', size: 3, hidden: false },
+  { id: 'progress', size: 3, hidden: false },
+  { id: 'activity', size: 1, hidden: false },
+  { id: 'motifs', size: 1, hidden: false },
+  { id: 'feedback', size: 1, hidden: false },
   { id: 'relaunch', size: 2, hidden: false },
   { id: 'osteoupgrade', size: 1, hidden: false },
   { id: 'review', size: 1, hidden: false },
   { id: 'video', size: 2, hidden: true },
-  { id: 'progress', size: 3, hidden: true },
 ]
 
 const LAYOUT_KEY = 'myosteoflow_dashboard_layout_v1'
-const TIP_DISMISSED_KEY = 'myosteoflow_dashboard_layout_tip_dismissed'
 
 const SIZE_CLASS: Record<BlockSize, string> = {
   1: 'lg:col-span-1',
@@ -126,10 +136,6 @@ function mergeLayout(stored: unknown): BlockLayout[] {
     ...known.filter((entry, index) => known.findIndex((other) => other.id === entry.id) === index),
     ...DEFAULT_LAYOUT.filter((entry) => !seen.has(entry.id)).map((entry) => ({ ...entry, hidden: !BLOCKS[entry.id].visibleWhenNew })),
   ]
-}
-
-function greeting() {
-  return new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir'
 }
 
 function daysSince(dateStr: string | null): number | null {
@@ -163,12 +169,14 @@ export function Dashboard({ practitioner, practitionerEmail, stats, unpaidInvoic
   const [widgets, setWidgets] = useState<WidgetsData | null>(null)
   const [widgetsLoading, setWidgetsLoading] = useState(true)
   const [widgetsRefreshKey, setWidgetsRefreshKey] = useState(0)
-  const [today, setToday] = useState<TodaySummary | null>(null)
-  const onSummary = useCallback((summary: TodaySummary) => setToday(summary), [])
+  const plan = useTodayPlan()
+  const [insights, setInsights] = useState<DashboardInsights | null>(null)
+  const [objectives, setObjectives] = useState<ObjectivesData | null>(null)
+  const [objectivesLoading, setObjectivesLoading] = useState(true)
+  const [relaunchCount, setRelaunchCount] = useState<number | null>(null)
 
   const [layout, setLayout] = useState<BlockLayout[]>(DEFAULT_LAYOUT)
   const [editing, setEditing] = useState(false)
-  const [showTip, setShowTip] = useState(false)
   const [dragId, setDragId] = useState<BlockId | null>(null)
   const [dropTarget, setDropTarget] = useState<BlockId | null>(null)
 
@@ -181,8 +189,26 @@ export function Dashboard({ practitioner, practitionerEmail, stats, unpaidInvoic
         // Disposition illisible : on garde celle par défaut.
       }
     }
-    setShowTip(readStorage(TIP_DISMISSED_KEY) !== '1')
   }, [])
+
+  // Données partagées par le bandeau des chiffres et les widgets
+  useEffect(() => {
+    fetch('/api/dashboard/insights', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setInsights)
+      .catch(() => setInsights(null))
+    fetch('/api/objectives', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setObjectives)
+      .catch(() => setObjectives(null))
+      .finally(() => setObjectivesLoading(false))
+    fetch('/api/messages/relaunch/candidates?months=3')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => setRelaunchCount(json ? (json.notSeen || []).length : null))
+      .catch(() => setRelaunchCount(null))
+  }, [])
+
+  const progress = useMemo(() => (objectives ? computeProgress(objectives, new Date()) : null), [objectives])
 
   const saveLayout = (next: BlockLayout[]) => {
     setLayout(next)
@@ -236,15 +262,11 @@ export function Dashboard({ practitioner, practitionerEmail, stats, unpaidInvoic
     saveLayout(rest)
   }
 
-  const startEditing = () => {
-    setEditing(true)
-    setShowTip(false)
-    writeStorage(TIP_DISMISSED_KEY, '1')
-  }
+  const startEditing = () => setEditing(true)
 
   const country = practitioner.country
 
-  const todo: Array<{ key: string; title: string; sub: string; cta: string; href: string; tone: 'warning' | 'info' }> = [
+  const todo: Array<{ key: string; title: string; sub: string; cta: string; href: string; tone: 'warning' | 'info'; icon?: typeof Receipt; tint?: Tint }> = [
     ...unpaidInvoices.slice(0, 3).map((invoice) => {
       const days = daysSince(invoice.issued_at)
       return {
@@ -276,6 +298,8 @@ export function Dashboard({ practitioner, practitionerEmail, stats, unpaidInvoic
           cta: 'Lire',
           href: '/messages',
           tone: 'info' as const,
+          icon: MessageSquare,
+          tint: 'blue' as Tint,
         }]
       : []),
     ...(stats.followUpsDue > 0
@@ -286,6 +310,8 @@ export function Dashboard({ practitioner, practitionerEmail, stats, unpaidInvoic
           cta: 'Vérifier',
           href: '/scheduled-emails',
           tone: 'info' as const,
+          icon: MailCheck,
+          tint: 'teal' as Tint,
         }]
       : []),
     ...(stats.surveysToRead > 0
@@ -296,52 +322,52 @@ export function Dashboard({ practitioner, practitionerEmail, stats, unpaidInvoic
           cta: 'Lire',
           href: '/surveys',
           tone: 'info' as const,
+          icon: ClipboardList,
+          tint: 'green' as Tint,
         }]
       : []),
   ]
 
-  const summaryLine = today
-    ? today.total === 0
-      ? 'Aucun patient préparé pour aujourd’hui.'
-      : today.next
-        ? `${today.total} patient${today.total > 1 ? 's' : ''} aujourd’hui, ${today.done} vu${today.done > 1 ? 's' : ''}. Prochain : ${today.next.first_name} ${today.next.last_name}.`
-        : `${today.total} patient${today.total > 1 ? 's' : ''} aujourd’hui, tous vus. Belle journée !`
-    : ' '
-
   const renderBlock = (block: BlockLayout) => {
     switch (block.id) {
       case 'today':
-        return <TodayPanel onSummary={onSummary} />
+        return <TodayPanel plan={plan} />
       case 'agenda':
         return <WeekAgendaPanel size={block.size} />
       case 'todo':
         return (
-          <section className="glass-card rounded-xl" aria-labelledby="todo-title">
-            <div className="card-head border-b px-5 py-4">
-              <h2 id="todo-title" className="text-base font-semibold">À traiter</h2>
-            </div>
+          <DashCard className="h-full pb-3" aria-labelledby="todo-title">
+            <CardHeading id="todo-title" icon={ClipboardList} tint="amber" title="À traiter">
+              {todo.length > 0 && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">{todo.length}</span>
+              )}
+            </CardHeading>
             {todo.length === 0 ? (
-              <p className="px-5 py-6 text-sm text-muted-foreground">Rien en attente. Tout est à jour.</p>
+              <div className="flex flex-col items-center gap-2 px-5 py-8 text-center">
+                <span className="grid h-10 w-10 place-items-center rounded-full bg-green-100 text-green-700 dark:bg-green-950/50 dark:text-green-300"><Check className="h-5 w-5" /></span>
+                <p className="text-sm text-muted-foreground">Rien en attente. Tout est à jour.</p>
+              </div>
             ) : (
-              <ul className="py-2">
+              <ul className="grid gap-2 px-4 pt-3">
                 {todo.map((item) => (
-                  <li key={item.key} className="flex items-center gap-3 px-5 py-2.5">
-                    <span
-                      aria-hidden="true"
-                      className={cn('h-2 w-2 shrink-0 rounded-full', item.tone === 'warning' ? 'bg-warning' : 'bg-primary')}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{item.title}</span>
-                      <span className="block truncate text-[13px] text-muted-foreground">{item.sub}</span>
-                    </span>
-                    <Button variant="outline" size="sm" className="h-8 shrink-0" asChild>
-                      <Link href={item.href}>{item.cta}</Link>
-                    </Button>
+                  <li key={item.key}>
+                    <Link
+                      href={item.href}
+                      className="group flex items-center gap-3 rounded-2xl border border-border/70 bg-background/60 px-3 py-2.5 transition hover:border-primary/40 hover:bg-accent/60"
+                    >
+                      <IconBadge icon={item.icon ?? Receipt} tint={item.tint ?? 'amber'} size="sm" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13.5px] font-medium">{item.title}</span>
+                        <span className="block truncate text-xs text-muted-foreground">{item.sub}</span>
+                      </span>
+                      <span className="sr-only">{item.cta}</span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5 group-hover:text-foreground" />
+                    </Link>
                   </li>
                 ))}
               </ul>
             )}
-          </section>
+          </DashCard>
         )
       case 'osteoupgrade':
         return aOsteoUpgrade ? <FlashcardsWidget /> : <OsteoUpgradeUpsellWidget />
@@ -365,76 +391,37 @@ export function Dashboard({ practitioner, practitionerEmail, stats, unpaidInvoic
       case 'relaunch':
         return <RelaunchWidget />
       case 'progress':
-        return <ProgressWidget layout={block.size === 1 ? 'vertical' : 'horizontal'} />
+        return <ObjectivesPanel data={objectives} progress={progress} loading={objectivesLoading} compact={block.size === 1} />
+      case 'activity':
+        return <ActivityWidget insights={insights} />
+      case 'motifs':
+        return <MotifsWidget insights={insights} />
+      case 'feedback':
+        return <FeedbackWidget insights={insights} />
     }
   }
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 animate-fade-in">
-      <ProfileCompletionWidget />
-
       <BanniereNoel
         voeux="Toute l’équipe MyOsteoflow vous souhaite de belles fêtes de fin d’année."
       />
 
-      {/* ── Accueil ── */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h2 className="text-2xl font-semibold tracking-tight">
-              {greeting()} {practitioner.first_name}
-            </h2>
-            <HeaderWeather variant="greeting" />
-          </div>
-          <p className="text-[15px] text-muted-foreground">{summaryLine}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {!editing && (
-            <Button variant="outline" className="gap-2 border-primary/40 text-accent-foreground hover:bg-accent" onClick={startEditing} data-tour="dashboard-organize">
-              <LayoutGrid className="h-4 w-4" />
-              Organiser
-            </Button>
-          )}
-          <Button
-            className="gap-2"
-            onClick={() => openCommandPalette('consultation')}
-            data-tour="dashboard-new-consult"
-          >
-            <Plus className="h-4 w-4" />
-            Nouvelle consultation
-          </Button>
-        </div>
-      </div>
+      <DashboardHero firstName={practitioner.first_name} plan={plan} editing={editing} onOrganize={startEditing} />
 
-      {/* ── Nouveauté : synchronisation Doctolib ── */}
-      {!editing && <DoctolibAnnouncement />}
-
-      {/* ── Astuce affichée tant qu'on n'a pas essayé ── */}
-      {showTip && !editing && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-accent px-4 py-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-card text-accent-foreground">
-            <LayoutGrid className="h-[18px] w-[18px]" />
-          </span>
-          <p className="min-w-0 flex-1 basis-64 text-sm text-accent-foreground">
-            <span className="font-semibold">Votre tableau de bord, à votre façon.</span>{' '}
-            Déplacez les blocs, choisissez leur largeur et masquez ceux qui ne vous servent pas.
-          </p>
-          <Link href={TUTORIALS.tableauDeBord} className="text-sm font-medium text-accent-foreground hover:underline">
-            Voir le tutoriel
-          </Link>
-          <Button size="sm" onClick={startEditing}>Organiser maintenant</Button>
-          <button
-            type="button"
-            aria-label="Masquer l’astuce"
-            onClick={() => {
-              setShowTip(false)
-              writeStorage(TIP_DISMISSED_KEY, '1')
-            }}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-accent-foreground/70 hover:bg-card hover:text-accent-foreground"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+      {!editing && (
+        <KpiStrip
+          sources={{
+            insights,
+            progress,
+            hasObjectives: objectivesLoading ? null : !!objectives?.settings?.annual_revenue_objective,
+            revenue: objectives
+              ? { today: objectives.revenue.today, week: objectives.revenue.this_week, month: objectives.revenue.this_month, year: objectives.revenue.this_year }
+              : null,
+            unpaid: { count: unpaidInvoices.length, amount: unpaidInvoices.reduce((sum, invoice) => sum + invoice.amount, 0) },
+            relaunchCount,
+          }}
+        />
       )}
 
       {/* ── Barre du mode organisation ── */}

@@ -2,26 +2,39 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { CalendarArrowDown, CalendarPlus, Check, PanelTop } from 'lucide-react'
+import { CalendarArrowDown, CalendarPlus, Check, ListChecks, PanelTop } from 'lucide-react'
 import { openPatientTabs } from '@/components/layout/patient-tabs'
 import { Button } from '@/components/ui/button'
 import { createClient } from '@/lib/db/client'
 import { calculateAge, cn } from '@/lib/utils'
 import { useDoctolibFeature } from '@/lib/doctolib/use-doctolib-feature'
+import { CardHeading, DashCard, TINT_BADGE, avatarTint, initials } from './dash-ui'
 
 /**
- * Bloc « Aujourd'hui » du tableau de bord : la liste préparée dans Ma journée,
- * avec le prochain patient mis en avant et son bouton pour démarrer la séance.
+ * Bloc « Ma journée » du tableau de bord : la liste préparée dans Ma journée,
+ * en frise, le prochain patient mis en avant. Les données viennent de
+ * `useTodayPlan`, partagé avec le bandeau d'accueil.
  */
-interface PlanItem {
+export interface PlanItem {
   id: string
   status: 'pending' | 'done'
   patient: { id: string; first_name: string; last_name: string; birth_date: string | null } | null
 }
 
-interface LastConsult {
-  date_time: string
-  reason: string
+export interface PatientHistory {
+  /** Dernière séance avant aujourd'hui */
+  last: { date_time: string; reason: string } | null
+  /** Nombre de séances avant aujourd'hui */
+  count: number
+}
+
+export interface TodayPlan {
+  items: PlanItem[]
+  history: Record<string, PatientHistory>
+  loading: boolean
+  next: PlanItem | null
+  done: number
+  toggleStatus: (item: PlanItem) => Promise<void>
 }
 
 function todayStr(): string {
@@ -29,7 +42,7 @@ function todayStr(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-function sinceLabel(dateStr: string): string {
+export function sinceLabel(dateStr: string): string {
   const day = new Date(dateStr)
   day.setHours(0, 0, 0, 0)
   const today = new Date()
@@ -45,17 +58,16 @@ function sinceLabel(dateStr: string): string {
   return `il y a ${years} an${years > 1 ? 's' : ''}`
 }
 
-export interface TodaySummary {
-  total: number
-  done: number
-  next: { first_name: string; last_name: string } | null
+/** « 3e séance », « 1re consultation » */
+export function sessionLabel(history: PatientHistory | undefined): string {
+  const n = (history?.count ?? 0) + 1
+  return n === 1 ? '1re consultation' : `${n}e séance`
 }
 
-export function TodayPanel({ onSummary }: { onSummary?: (summary: TodaySummary) => void }) {
+export function useTodayPlan(): TodayPlan {
   const [items, setItems] = useState<PlanItem[]>([])
-  const [lastConsults, setLastConsults] = useState<Record<string, LastConsult>>({})
+  const [history, setHistory] = useState<Record<string, PatientHistory>>({})
   const [loading, setLoading] = useState(true)
-  const doctolibVisible = useDoctolibFeature()
   const [db] = useState(() => createClient())
 
   const load = useCallback(async () => {
@@ -85,17 +97,18 @@ export function TodayPanel({ onSummary }: { onSummary?: (summary: TodaySummary) 
           .order('date_time', { ascending: false })
         const startOfToday = new Date()
         startOfToday.setHours(0, 0, 0, 0)
-        const map: Record<string, LastConsult> = {}
+        const map: Record<string, PatientHistory> = {}
         for (const c of (consults as Array<{ patient_id: string; date_time: string; reason: string }> | null) ?? []) {
           const time = new Date(c.date_time).getTime()
           // La séance du jour n'est pas « la précédente »
           if (time >= startOfToday.getTime()) continue
-          const existing = map[c.patient_id]
-          if (!existing || time > new Date(existing.date_time).getTime()) {
-            map[c.patient_id] = { date_time: c.date_time, reason: c.reason }
+          const entry = (map[c.patient_id] ??= { last: null, count: 0 })
+          entry.count++
+          if (!entry.last || time > new Date(entry.last.date_time).getTime()) {
+            entry.last = { date_time: c.date_time, reason: c.reason }
           }
         }
-        setLastConsults(map)
+        setHistory(map)
       }
     } finally {
       setLoading(false)
@@ -106,59 +119,61 @@ export function TodayPanel({ onSummary }: { onSummary?: (summary: TodaySummary) 
     load()
   }, [load])
 
-  const nextItem = items.find((item) => item.status === 'pending')
-
-  useEffect(() => {
-    if (loading) return
-    onSummary?.({
-      total: items.length,
-      done: items.filter((item) => item.status === 'done').length,
-      next: nextItem?.patient ?? null,
-    })
-  }, [loading, items, nextItem, onSummary])
-
-  const toggleStatus = async (item: PlanItem) => {
+  const toggleStatus = useCallback(async (item: PlanItem) => {
     const nextStatus = item.status === 'pending' ? 'done' : 'pending'
     setItems((previous) => previous.map((i) => (i.id === item.id ? { ...i, status: nextStatus } : i)))
     await db.from('daily_plan_items').update({ status: nextStatus }).eq('id', item.id)
+  }, [db])
+
+  return {
+    items,
+    history,
+    loading,
+    next: items.find((item) => item.status === 'pending') ?? null,
+    done: items.filter((item) => item.status === 'done').length,
+    toggleStatus,
   }
+}
+
+export function TodayPanel({ plan }: { plan: TodayPlan }) {
+  const { items, history, loading, next, toggleStatus } = plan
+  const doctolibVisible = useDoctolibFeature()
 
   return (
-    <section className="glass-card rounded-xl" aria-labelledby="today-title">
-      <div className="flex items-center justify-between gap-3 card-head border-b px-5 py-4">
-        <h2 id="today-title" className="text-base font-semibold">Aujourd’hui</h2>
+    <DashCard className="h-full pb-3" aria-labelledby="today-title">
+      <CardHeading id="today-title" icon={ListChecks} tint="blue" title="Ma journée">
         <div className="flex items-center gap-4">
           {items.length > 0 && (
             <button
               type="button"
               onClick={() => {
-                const next = nextItem?.patient ?? items[0].patient!
+                const focus = next?.patient ?? items[0].patient!
                 openPatientTabs({
                   patients: items.map((item) => ({
                     id: item.patient!.id,
                     first_name: item.patient!.first_name,
                     last_name: item.patient!.last_name,
                   })),
-                  focusId: next.id,
+                  focusId: focus.id,
                 })
               }}
               title="Un onglet par patient du jour, dans l’ordre de passage"
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-foreground hover:underline"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
             >
               <PanelTop className="h-4 w-4" />
               Ouvrir en onglets
             </button>
           )}
-          <Link href="/day-plan" className="text-sm font-medium text-accent-foreground hover:underline">
-            Organiser Ma journée
+          <Link href="/day-plan" className="text-sm font-medium text-primary hover:underline">
+            Organiser →
           </Link>
         </div>
-      </div>
+      </CardHeading>
 
       {loading ? (
-        <div className="space-y-2 p-5">
+        <div className="space-y-2 px-5 pt-4">
           {[0, 1, 2].map((key) => (
-            <div key={key} className="h-12 animate-pulse rounded-lg bg-muted" />
+            <div key={key} className="h-12 animate-pulse rounded-xl bg-muted" />
           ))}
         </div>
       ) : items.length === 0 ? (
@@ -182,64 +197,64 @@ export function TodayPanel({ onSummary }: { onSummary?: (summary: TodaySummary) 
           </div>
         </div>
       ) : (
-        <ul className="divide-y divide-border/70">
-          {items.map((item) => {
+        <ol className="px-3 pt-3">
+          {items.map((item, index) => {
             const patient = item.patient!
-            const isNext = item.id === nextItem?.id
+            const isNext = item.id === next?.id
             const isDone = item.status === 'done'
-            const last = lastConsults[patient.id]
+            const h = history[patient.id]
             const age = patient.birth_date ? calculateAge(patient.birth_date) : null
+            const detail = h?.last
+              ? `${h.last.reason || 'Consultation'} · ${sessionLabel(h)} · ${sinceLabel(h.last.date_time)}`
+              : 'Première consultation'
             return (
               <li
                 key={item.id}
-                className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3', isNext && 'bg-accent/50')}
+                className={cn(
+                  'group relative flex items-center gap-3 rounded-2xl px-2 py-2',
+                  isNext && 'bg-gradient-to-r from-primary/10 to-transparent'
+                )}
               >
+                {index > 0 && <span aria-hidden="true" className="absolute left-[29px] -top-2 h-4 w-0.5 bg-border" />}
                 <button
                   type="button"
                   onClick={() => toggleStatus(item)}
                   aria-label={isDone ? `Marquer ${patient.first_name} ${patient.last_name} comme à voir` : `Marquer ${patient.first_name} ${patient.last_name} comme vu`}
+                  title={isDone ? 'Vu : cliquer pour annuler' : 'Marquer comme vu'}
                   className={cn(
-                    'flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors',
-                    isDone ? 'border-success bg-success text-success-foreground' : 'border-input hover:border-primary'
+                    'relative z-[1] flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full text-[12.5px] font-semibold text-white transition-opacity',
+                    isDone ? 'bg-slate-400 dark:bg-slate-600' : TINT_BADGE[avatarTint(patient.id)]
                   )}
                 >
-                  {isDone && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+                  <span className={cn(!isDone && 'group-hover:hidden')}>{isDone ? <Check className="h-4 w-4" strokeWidth={3} /> : initials(patient.first_name, patient.last_name)}</span>
+                  {!isDone && <Check className="hidden h-4 w-4 group-hover:block" strokeWidth={3} />}
                 </button>
-                <Link href={`/patients/${patient.id}`} className="min-w-0 flex-1 basis-48">
-                  <span className={cn('block truncate text-sm font-semibold', isDone && 'text-muted-foreground')}>
+                <Link href={`/patients/${patient.id}`} className={cn('min-w-0 flex-1', isDone && 'opacity-60')}>
+                  <span className="block truncate text-sm font-semibold">
                     {patient.first_name} {patient.last_name}
                     {age !== null && <span className="font-normal text-muted-foreground"> · {age} ans</span>}
                   </span>
-                  <span className="block truncate text-[13px] text-muted-foreground">
-                    {last ? `${last.reason || 'Consultation'} · ${sinceLabel(last.date_time)}` : 'Première consultation'}
-                  </span>
+                  <span className="block truncate text-[12.5px] text-muted-foreground">{detail}</span>
                 </Link>
-                <span
-                  className={cn(
-                    'rounded-full px-2.5 py-0.5 text-xs font-semibold',
-                    isDone && 'bg-success-soft text-success',
-                    isNext && 'bg-accent text-accent-foreground',
-                    !isDone && !isNext && 'bg-muted text-muted-foreground'
-                  )}
-                >
-                  {isDone ? 'Vu' : isNext ? 'Prochain' : 'À venir'}
-                </span>
+                {isDone ? (
+                  <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-700 dark:bg-green-900/40 dark:text-green-300">✓ Vu</span>
+                ) : !h?.last ? (
+                  <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-semibold text-violet-700 dark:bg-violet-900/40 dark:text-violet-300">1re consultation</span>
+                ) : null}
                 {isNext ? (
-                  <Button size="sm" className="h-9" asChild>
-                    <Link href={`/patients/${patient.id}/consultation/new`}>Démarrer la séance</Link>
+                  <Button size="sm" className="h-8 rounded-full" asChild>
+                    <Link href={`/patients/${patient.id}/consultation/new`}>Démarrer</Link>
                   </Button>
-                ) : (
-                  <Button size="sm" variant="outline" className="h-9" asChild>
-                    <Link href={isDone ? `/patients/${patient.id}` : `/patients/${patient.id}/consultation/new`}>
-                      {isDone ? 'Dossier' : 'Consulter'}
-                    </Link>
+                ) : !isDone ? (
+                  <Button size="sm" variant="ghost" className="h-8 rounded-full text-muted-foreground" asChild>
+                    <Link href={`/patients/${patient.id}/consultation/new`}>Consulter</Link>
                   </Button>
-                )}
+                ) : null}
               </li>
             )
           })}
-        </ul>
+        </ol>
       )}
-    </section>
+    </DashCard>
   )
 }
