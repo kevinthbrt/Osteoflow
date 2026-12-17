@@ -32,6 +32,7 @@ import os from 'os'
 import crypto from 'crypto'
 import nacl from 'tweetnacl'
 import { renderPhonePage } from './page'
+import { EXAMEN_NEURO_TYPE, renderNeuroPhonePage } from './neuro-page'
 
 /** Durée de vie d'un QR code. */
 export const SESSION_TTL_MS = 15 * 60 * 1000
@@ -39,6 +40,14 @@ export const SESSION_TTL_MS = 15 * 60 * 1000
 const MAX_UPLOAD_BYTES = 21 * 1024 * 1024
 const MAX_FILES_PER_SESSION = 40
 const ALLOWED_TYPES = /^(image\/[a-z0-9.+-]+|application\/pdf)$/i
+
+/**
+ * Ce que la session attend du téléphone : des documents (pièces jointes) ou
+ * un examen neurologique rempli sur le téléphone (antisèche).
+ */
+export type TransferKind = 'fichiers' | 'examen-neuro'
+/** Un examen fait quelques kilo-octets ; au-delà, l'envoi est refusé. */
+const MAX_EXAMEN_BYTES = 64 * 1024
 
 export interface ReceivedFile {
   id: string
@@ -49,6 +58,7 @@ export interface ReceivedFile {
 
 interface Session {
   token: string
+  kind: TransferKind
   key: Uint8Array
   expiresAt: number
   received: ReceivedFile[]
@@ -121,7 +131,7 @@ function base64url(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-export async function createSession(): Promise<{ token: string; url: string; expiresAt: number; host: string }> {
+export async function createSession(kind: TransferKind = 'fichiers'): Promise<{ token: string; url: string; expiresAt: number; host: string }> {
   const host = getLanAddress()
   if (!host) {
     throw new PhoneTransferError(
@@ -133,7 +143,7 @@ export async function createSession(): Promise<{ token: string; url: string; exp
   const token = crypto.randomBytes(32).toString('hex')
   const key = nacl.randomBytes(nacl.secretbox.keyLength)
   const expiresAt = Date.now() + SESSION_TTL_MS
-  state.sessions.set(token, { token, key, expiresAt, received: [], count: 0 })
+  state.sessions.set(token, { token, kind, key, expiresAt, received: [], count: 0 })
   return { token, url: `http://${host}:${state.port}/t/${token}#${base64url(key)}`, expiresAt, host }
 }
 
@@ -238,7 +248,8 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
   if (!m[2]) {
     if (req.method !== 'GET') return send(res, 405, 'text/plain; charset=utf-8', 'Méthode non autorisée')
     const nonce = crypto.randomBytes(16).toString('base64')
-    return send(res, alive ? 200 : 410, 'text/html; charset=utf-8', renderPhonePage({ nonce, expired: !alive }), {
+    const page = session?.kind === 'examen-neuro' ? renderNeuroPhonePage : renderPhonePage
+    return send(res, alive ? 200 : 410, 'text/html; charset=utf-8', page({ nonce, expired: !alive }), {
       'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src blob: data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`,
     })
   }
@@ -247,16 +258,17 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
   if (!session || !alive) return send(res, 410, 'application/json', JSON.stringify({ error: 'expired' }))
   if (session.count >= MAX_FILES_PER_SESSION) return send(res, 429, 'application/json', JSON.stringify({ error: 'too_many' }))
 
+  const limit = session.kind === 'examen-neuro' ? MAX_EXAMEN_BYTES : MAX_UPLOAD_BYTES
   const declared = Number(req.headers['content-length'] ?? 0)
-  if (declared > MAX_UPLOAD_BYTES) {
+  if (declared > limit) {
     req.resume()
     return send(res, 413, 'application/json', JSON.stringify({ error: 'too_large' }))
   }
 
-  const body = await readBody(req, MAX_UPLOAD_BYTES)
+  const body = await readBody(req, limit)
   if (!body) return send(res, 413, 'application/json', JSON.stringify({ error: 'too_large' }))
 
-  const file = decryptUpload(body, session.key)
+  const file = decryptUpload(body, session.key, session.kind)
   if (!file) return send(res, 400, 'application/json', JSON.stringify({ error: 'invalid' }))
 
   session.count++
@@ -285,7 +297,7 @@ function readBody(req: http.IncomingMessage, limit: number): Promise<Buffer | nu
  * JSON { name, type }, puis le contenu du fichier. Le nom est chiffré lui
  * aussi : rien d'identifiable ne circule en clair.
  */
-export function decryptUpload(body: Uint8Array, key: Uint8Array): ReceivedFile | null {
+export function decryptUpload(body: Uint8Array, key: Uint8Array, kind: TransferKind = 'fichiers'): ReceivedFile | null {
   const nonceLen = nacl.secretbox.nonceLength
   if (body.length <= nonceLen + nacl.secretbox.overheadLength + 4) return null
   const opened = nacl.secretbox.open(body.subarray(nonceLen), body.subarray(0, nonceLen), key)
@@ -300,9 +312,10 @@ export function decryptUpload(body: Uint8Array, key: Uint8Array): ReceivedFile |
     return null
   }
   const type = typeof meta.type === 'string' ? meta.type : ''
-  if (!ALLOWED_TYPES.test(type)) return null
+  if (kind === 'examen-neuro' ? type !== EXAMEN_NEURO_TYPE : !ALLOWED_TYPES.test(type)) return null
   const data = plain.subarray(4 + metaLen)
   if (data.length === 0) return null
+  if (kind === 'examen-neuro') return { id: crypto.randomUUID(), name: 'examen-neurologique.json', type, data }
   return { id: crypto.randomUUID(), name: sanitizeName(meta.name, type), type, data }
 }
 

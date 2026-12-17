@@ -32,7 +32,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { Loader2, Plus, Trash2, Stethoscope, CreditCard, CalendarCheck, Clock, Eye, Pencil, Paperclip, Upload, FileText, Image, X, MapPin, GitBranch, Dumbbell, Sparkles, Brain, Activity, Lightbulb, Mail, Printer, Download, ArrowLeft, ArrowRight, CalendarClock, HeartPulse, Smartphone } from 'lucide-react'
+import { Loader2, Plus, Trash2, Stethoscope, CreditCard, CalendarCheck, Clock, Eye, Pencil, Paperclip, Upload, FileText, Image, X, MapPin, GitBranch, Dumbbell, Sparkles, Brain, Activity, Lightbulb, BookMarked, Mail, Printer, Download, ArrowLeft, ArrowRight, CalendarClock, HeartPulse, Smartphone } from 'lucide-react'
 import { generateInvoiceNumber, formatDateTime, formatDate, calculateAge, toLocalDateOnly, cn } from '@/lib/utils'
 import { getCurrencySymbol } from '@/lib/utils/currency'
 import { paymentMethodLabels } from '@/lib/validations/invoice'
@@ -57,6 +57,8 @@ import { AiExerciseGenerationDialog } from '@/components/exercises/ai-exercise-g
 import { PatientPrescriptionsListDialog } from '@/components/exercises/patient-prescriptions-list-dialog'
 import { TestsSuggestionsPanel } from '@/components/consultations/tests-suggestions-panel'
 import { OrthoTestsPickerDialog } from '@/components/consultations/ortho-tests-picker-dialog'
+import { NeuroExamDialog } from '@/components/consultations/neuro-exam-dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { PhoneTransferDialog } from '@/components/consultations/phone-transfer-dialog'
 import { FilePreviewDialog, isPreviewableImage, openPendingFile } from '@/components/consultations/file-preview-dialog'
 import { AttachmentRenameButton } from '@/components/consultations/attachment-name-editor'
@@ -182,6 +184,7 @@ export function ConsultationForm({
   const [showTestsSuggestions, setShowTestsSuggestions] = useState(false)
   const [showRecord, setShowRecord] = useState(false)
   const [showOrthoTestsPicker, setShowOrthoTestsPicker] = useState(false)
+  const [showNeuroExam, setShowNeuroExam] = useState(false)
   const [showFinalizeModal, setShowFinalizeModal] = useState(false)
   // "Finaliser la consultation" wizard (create mode only) — one deliberate
   // step at a time so nothing gets skipped: facturation, envoi de la
@@ -1946,16 +1949,37 @@ export function ConsultationForm({
                       tone={SECTION_TONES.examen}
                       action={
                         aOsteoUpgrade ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-8 gap-1.5 text-muted-foreground hover:text-foreground"
-                            onClick={() => setShowOrthoTestsPicker(true)}
-                          >
-                            <Stethoscope className="h-4 w-4" />
-                            Tests orthos
-                          </Button>
+                          <div className="flex items-center gap-1">
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-8 gap-1.5 text-muted-foreground hover:text-foreground"
+                                >
+                                  <BookMarked className="h-4 w-4" />
+                                  Antisèches
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuLabel className="text-xs text-muted-foreground">Lombaire</DropdownMenuLabel>
+                                <DropdownMenuItem onSelect={() => setShowNeuroExam(true)}>
+                                  Examen neurologique
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-8 gap-1.5 text-muted-foreground hover:text-foreground"
+                              onClick={() => setShowOrthoTestsPicker(true)}
+                            >
+                              <Stethoscope className="h-4 w-4" />
+                              Tests orthos
+                            </Button>
+                          </div>
                         ) : null
                       }
                     />
@@ -2204,6 +2228,14 @@ export function ConsultationForm({
           const current = watch('examination') || ''
           const next = current ? `${current}\n${text}` : text
           setValue('examination', next, { shouldDirty: true })
+        }}
+      />
+      <NeuroExamDialog
+        open={showNeuroExam}
+        onClose={() => setShowNeuroExam(false)}
+        onInject={(text) => {
+          const current = watch('examination') || ''
+          setValue('examination', current ? `${current}\n\n${text}` : text, { shouldDirty: true })
         }}
       />
       <Dialog open={showTestsSuggestions} onOpenChange={setShowTestsSuggestions}>

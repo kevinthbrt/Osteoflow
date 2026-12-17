@@ -1,7 +1,8 @@
 /**
  * Envoi de documents depuis le téléphone (voir src/lib/phone-transfer/server.ts).
  *
- * POST   : ouvre une session et renvoie l'URL du QR code.
+ * POST   : ouvre une session et renvoie l'URL du QR code (?kind=examen-neuro pour
+ *          remplir l'examen neurologique sur le téléphone).
  * GET    : ?token=… remet les fichiers reçus depuis le dernier appel.
  * DELETE : ?token=… ferme la session (le serveur réseau se ferme s'il n'en reste aucune).
  */
@@ -24,7 +25,8 @@ export async function POST(request: Request) {
   if (authError) return authError
   const { createSession, PhoneTransferError } = await import('@/lib/phone-transfer/server')
   try {
-    return NextResponse.json(await createSession())
+    const kind = new URL(request.url).searchParams.get('kind') === 'examen-neuro' ? 'examen-neuro' : 'fichiers'
+    return NextResponse.json(await createSession(kind))
   } catch (err) {
     if (err instanceof PhoneTransferError) return NextResponse.json({ error: err.message }, { status: err.status })
     console.error('[phone-transfer POST]', err)
