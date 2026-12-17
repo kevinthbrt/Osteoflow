@@ -61,10 +61,7 @@ export function appendBlock(current: string | null | undefined, addition: string
 
 // ── Conseils en pastilles ────────────────────────────────────────────────
 
-const ADVICE_STORAGE_KEY = 'osteoflow:advice-chips'
-const MAX_CHIPS = 8
-
-/** Conseils proposés tant que le praticien n'a pas les siens. */
+/** Conseils courants proposés en plus des conseils personnalisés du praticien. */
 export const DEFAULT_ADVICE_CHIPS = [
   'Rester actif, marche quotidienne',
   'Éviter la position assise prolongée',
@@ -74,69 +71,38 @@ export const DEFAULT_ADVICE_CHIPS = [
   'Revoir si pas d\'amélioration',
 ]
 
-function normalizeLine(line: string): string {
+export function normalizeAdviceLine(line: string): string {
   return line.toLowerCase().replace(/[.\s]+$/g, '').replace(/\s+/g, ' ').trim()
 }
 
 /** Le texte des conseils contient-il déjà cette ligne ? */
 export function adviceHasLine(advice: string | null | undefined, line: string): boolean {
-  const target = normalizeLine(line)
-  return (advice ?? '').split('\n').some((l) => normalizeLine(l.replace(/^[-•]\s*/, '')) === target)
+  const target = normalizeAdviceLine(line)
+  return (advice ?? '').split('\n').some((l) => normalizeAdviceLine(l.replace(/^[-•]\s*/, '')) === target)
 }
 
 /** Ajoute ou retire une ligne de conseil. */
 export function toggleAdviceLine(advice: string | null | undefined, line: string): string {
   if (adviceHasLine(advice, line)) {
-    const target = normalizeLine(line)
+    const target = normalizeAdviceLine(line)
     return (advice ?? '')
       .split('\n')
-      .filter((l) => normalizeLine(l.replace(/^[-•]\s*/, '')) !== target)
+      .filter((l) => normalizeAdviceLine(l.replace(/^[-•]\s*/, '')) !== target)
       .join('\n')
       .trim()
   }
   return appendBlock(advice, line)
 }
 
-function readCounts(): Record<string, { label: string; count: number }> {
-  try {
-    const raw = localStorage.getItem(ADVICE_STORAGE_KEY)
-    const parsed = raw ? JSON.parse(raw) : null
-    return parsed && typeof parsed === 'object' ? parsed : {}
-  } catch {
-    return {}
-  }
-}
-
-/** Mémorise les conseils donnés, pour proposer en pastilles ceux du praticien. */
-export function rememberAdvice(lines: string[]): void {
-  if (lines.length === 0) return
-  const counts = readCounts()
-  for (const line of lines) {
-    const label = line.trim()
-    if (!label || label.length > 80) continue
-    const key = normalizeLine(label)
-    counts[key] = { label, count: (counts[key]?.count ?? 0) + 1 }
-  }
-  try {
-    localStorage.setItem(ADVICE_STORAGE_KEY, JSON.stringify(counts))
-  } catch {
-    // Stockage indisponible : les pastilles par défaut suffisent.
-  }
-}
-
-/** Pastilles : conseils les plus donnés par le praticien, complétés par les défauts. */
-export function getAdviceChips(): string[] {
-  const learned = Object.values(readCounts())
-    .sort((a, b) => b.count - a.count)
-    .map((c) => c.label)
+/** Pastilles : conseils personnalisés d'abord (les plus utilisés en tête), puis les conseils courants. */
+export function mergeAdviceChips(custom: string[]): string[] {
   const out: string[] = []
   const seen = new Set<string>()
-  for (const label of [...learned, ...DEFAULT_ADVICE_CHIPS]) {
-    const key = normalizeLine(label)
-    if (seen.has(key)) continue
+  for (const label of [...custom, ...DEFAULT_ADVICE_CHIPS]) {
+    const key = normalizeAdviceLine(label)
+    if (!key || seen.has(key)) continue
     seen.add(key)
     out.push(label)
-    if (out.length >= MAX_CHIPS) break
   }
   return out
 }

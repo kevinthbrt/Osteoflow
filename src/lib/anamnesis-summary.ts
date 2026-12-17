@@ -230,4 +230,5 @@ const SECTION_ICONS: Record<string, string> = {
   treatment: '💊',
   functional: '🚶',
   red_flags: '🚩',
+  complements: '➕',
 }

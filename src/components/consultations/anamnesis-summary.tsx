@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useMemo } from 'react'
-import { AlertTriangle, CircleHelp, LayoutGrid, ListChecks, MessageSquareQuote, ShieldCheck } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, Check, CircleHelp, LayoutGrid, ListChecks, Loader2, MessageSquareQuote, Mic, ShieldCheck, Square } from 'lucide-react'
+import { useVoiceTranscription } from '@/hooks/use-voice-transcription'
 import { cn } from '@/lib/utils'
 import { buildAnamnesisSummary, type AnamnesisSummary as AnamnesisSummaryData } from '@/lib/anamnesis-summary'
-import { parseAnamnesisSummary, type AnamnesisHighlights } from '@/lib/anamnesis-highlights'
+import { parseAnamnesisSummary, pointTopic, type AnamnesisHighlights } from '@/lib/anamnesis-highlights'
 import type { AnamnesisSection } from '@/components/consultations/anamnesis-recorder'
 import { useAnamnesisSummaryDiscovered, type AnamnesisViewMode } from '@/hooks/use-anamnesis-view-mode'
 
@@ -13,6 +14,12 @@ interface AnamnesisSummaryProps {
   sections: AnamnesisSection[]
   /** Valeur stockée de la synthèse IA : phrase seule (ancien format) ou phrase et points clés (JSON). */
   sentence?: string | null
+  /**
+   * Réponse à un point « à compléter » (item renseigné) ou information libre
+   * (item null). Absent : synthèse en lecture seule.
+   */
+  onComplete?: (item: string | null, answer: string) => void
+  disabled?: boolean
 }
 
 /**
@@ -24,24 +31,131 @@ interface AnamnesisSummaryProps {
  * l'état des drapeaux, 3 à 6 faits qui comptent et les oublis importants. Sans
  * eux (consultations plus anciennes) : toutes les rubriques condensées.
  */
-export function AnamnesisSummary({ reason, sections, sentence }: AnamnesisSummaryProps) {
+export function AnamnesisSummary({ reason, sections, sentence, onComplete, disabled }: AnamnesisSummaryProps) {
   const summary = useMemo(() => buildAnamnesisSummary(sections, reason), [sections, reason])
   const parsed = useMemo(() => parseAnamnesisSummary(sentence), [sentence])
-  if (!parsed.highlights) return <LegacySummary summary={summary} phrase={parsed.sentence} />
-  return <HighlightsSummary summary={summary} phrase={parsed.sentence} highlights={parsed.highlights} />
+  return (
+    <div className="space-y-3">
+      {parsed.highlights ? (
+        <HighlightsSummary
+          summary={summary}
+          phrase={parsed.sentence}
+          highlights={parsed.highlights}
+          onComplete={onComplete}
+          disabled={disabled}
+        />
+      ) : (
+        <LegacySummary summary={summary} phrase={parsed.sentence} />
+      )}
+      {onComplete && (
+        <CompleteField
+          placeholder="Ajouter une information à l'anamnèse…"
+          disabled={disabled}
+          onSubmit={(answer) => onComplete(null, answer)}
+        />
+      )}
+    </div>
+  )
+}
+
+/**
+ * Champ de complément : saisie au clavier ou à la voix (le texte dicté
+ * s'ajoute au champ, à relire avant de valider avec Entrée ou ✓).
+ */
+function CompleteField({
+  placeholder,
+  onSubmit,
+  disabled,
+  compact,
+}: {
+  placeholder: string
+  onSubmit: (answer: string) => void
+  disabled?: boolean
+  compact?: boolean
+}) {
+  const [value, setValue] = useState('')
+  const voice = useVoiceTranscription({
+    onTranscript: (text) => setValue((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text)),
+  })
+  const submit = () => {
+    const answer = value.trim()
+    if (!answer) return
+    onSubmit(answer)
+    setValue('')
+  }
+  const recording = voice.state === 'recording'
+  const busy = voice.state === 'transcribing'
+  return (
+    <div>
+      <div
+        className={cn(
+          'flex items-center gap-1 rounded-md border bg-background pl-2.5 pr-1 focus-within:border-primary/50',
+          recording ? 'border-red-300' : 'border-border',
+          compact ? 'h-8' : 'h-9',
+        )}
+      >
+        <input
+          type="text"
+          value={value}
+          disabled={disabled}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            // Entrée valide le complément, sans soumettre le formulaire de consultation.
+            if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); submit() }
+          }}
+          placeholder={recording ? 'Je vous écoute…' : busy ? 'Transcription…' : placeholder}
+          className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground/70"
+        />
+        <button
+          type="button"
+          disabled={disabled || busy}
+          onClick={recording ? voice.stop : voice.start}
+          aria-label={recording ? 'Arrêter la dictée' : 'Dicter'}
+          title={recording ? 'Arrêter la dictée' : 'Dicter'}
+          className={cn(
+            'flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50',
+            recording ? 'bg-red-500 text-white' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+          )}
+        >
+          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : recording ? <Square className="h-2.5 w-2.5 fill-current" /> : <Mic className="h-3.5 w-3.5" />}
+        </button>
+        <button
+          type="button"
+          disabled={disabled || !value.trim()}
+          onClick={submit}
+          aria-label="Valider"
+          title="Valider (Entrée)"
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-primary transition-colors hover:bg-primary/10 disabled:text-muted-foreground/40 disabled:hover:bg-transparent"
+        >
+          <Check className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      {voice.state === 'error' && (
+        <p className="mt-1 text-xs text-destructive">
+          {voice.error}{' '}
+          <button type="button" onClick={voice.retry} className="underline underline-offset-2">Réessayer</button>
+        </p>
+      )}
+    </div>
+  )
 }
 
 function HighlightsSummary({
   summary,
   phrase,
   highlights,
+  onComplete,
+  disabled,
 }: {
   summary: AnamnesisSummaryData
   phrase: string | null
   highlights: AnamnesisHighlights
+  onComplete?: (item: string | null, answer: string) => void
+  disabled?: boolean
 }) {
   const { redFlags, redFlagHints } = summary
   const { keyPoints, yellowFlags, toExplore } = highlights
+  const completed = highlights.completed ?? []
   const text = phrase?.replace(/^«\s*|\s*»$/g, '') || summary.reason
 
   return (
@@ -88,11 +202,43 @@ function HighlightsSummary({
       {(toExplore.length > 0 || redFlagHints.length > 0) && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 dark:border-amber-900 dark:bg-amber-950/30">
           <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">À compléter avant l'examen</div>
-          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[13px] text-amber-950 dark:text-amber-100">
-            {toExplore.map((item, i) => <li key={`e${i}`}>{item}</li>)}
-            {redFlagHints.map((item, i) => <li key={`h${i}`}>À vérifier : {item}</li>)}
-          </ul>
+          {onComplete ? (
+            <div className="mt-1.5 space-y-2.5">
+              {toExplore.map((item) => (
+                <div key={item} className="space-y-1">
+                  <p className="text-[13px] text-amber-950 dark:text-amber-100">{item}</p>
+                  <CompleteField
+                    compact
+                    disabled={disabled}
+                    placeholder={`${pointTopic(item)} : réponse du patient`}
+                    onSubmit={(answer) => onComplete(item, answer)}
+                  />
+                </div>
+              ))}
+              {redFlagHints.length > 0 && (
+                <ul className="list-disc space-y-0.5 pl-4 text-[13px] text-amber-950 dark:text-amber-100">
+                  {redFlagHints.map((item, i) => <li key={`h${i}`}>À vérifier : {item}</li>)}
+                </ul>
+              )}
+            </div>
+          ) : (
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[13px] text-amber-950 dark:text-amber-100">
+              {toExplore.map((item, i) => <li key={`e${i}`}>{item}</li>)}
+              {redFlagHints.map((item, i) => <li key={`h${i}`}>À vérifier : {item}</li>)}
+            </ul>
+          )}
         </div>
+      )}
+
+      {completed.length > 0 && (
+        <ul className="space-y-1 text-[13px]">
+          {completed.map((c, i) => (
+            <li key={i} className="flex items-start gap-1.5">
+              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-green-600" />
+              <span><span className="text-muted-foreground">{pointTopic(c.item)} :</span> {c.answer}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )

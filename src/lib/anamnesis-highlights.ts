@@ -16,10 +16,17 @@ export interface KeyPoint {
   text: string
 }
 
+export interface CompletedPoint {
+  item: string
+  answer: string
+}
+
 export interface AnamnesisHighlights {
   keyPoints: KeyPoint[]
   yellowFlags: string[]
   toExplore: string[]
+  /** Points « à compléter » auxquels le praticien a répondu pendant la séance. */
+  completed?: CompletedPoint[]
 }
 
 export interface ParsedAnamnesisSummary {
@@ -60,8 +67,20 @@ export function sanitizeHighlights(raw: unknown): AnamnesisHighlights | null {
     : []
   const yellowFlags = cleanList(r.yellow_flags ?? r.yellowFlags)
   const toExplore = cleanList(r.to_explore ?? r.toExplore, MAX_TO_EXPLORE)
-  if (keyPoints.length === 0 && yellowFlags.length === 0 && toExplore.length === 0) return null
-  return { keyPoints, yellowFlags, toExplore }
+  const completed: CompletedPoint[] = Array.isArray(r.completed)
+    ? r.completed
+        .map((c) => {
+          if (!c || typeof c !== 'object') return null
+          const { item, answer } = c as Record<string, unknown>
+          const a = typeof answer === 'string' ? answer.trim() : ''
+          return a ? { item: typeof item === 'string' ? item.trim() : '', answer: a } : null
+        })
+        .filter((c): c is CompletedPoint => c !== null)
+    : []
+  if (keyPoints.length === 0 && yellowFlags.length === 0 && toExplore.length === 0 && completed.length === 0) return null
+  return completed.length > 0
+    ? { keyPoints, yellowFlags, toExplore, completed }
+    : { keyPoints, yellowFlags, toExplore }
 }
 
 /** Range la phrase et les points clés dans la valeur stockée en base. */
@@ -92,4 +111,18 @@ export function parseAnamnesisSummary(raw: string | null | undefined): ParsedAna
     }
   }
   return { sentence: value, highlights: null }
+}
+
+/** « Signes neurologiques non abordés » devient « Signes neurologiques ». */
+export function pointTopic(item: string): string {
+  return item.replace(/\s+(non|pas)\s+(abord|recherch|demand|explor)\S*\.?\s*$/i, '').trim() || item.trim()
+}
+
+/** Marque un point « à compléter » comme renseigné. */
+export function completePoint(highlights: AnamnesisHighlights, item: string, answer: string): AnamnesisHighlights {
+  return {
+    ...highlights,
+    toExplore: highlights.toExplore.filter((i) => i !== item),
+    completed: [...(highlights.completed ?? []), { item, answer: answer.trim() }],
+  }
 }

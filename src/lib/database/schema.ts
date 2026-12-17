@@ -448,6 +448,16 @@ CREATE TABLE IF NOT EXISTS custom_clinical_content (
 );
 CREATE INDEX IF NOT EXISTS idx_custom_clinical_content_practitioner ON custom_clinical_content(practitioner_id, content_type);
 
+-- Conseils personnalisés du praticien, proposés en pastilles pendant la séance
+CREATE TABLE IF NOT EXISTS custom_advice (
+  id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)),2) || '-' || substr('89ab',abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)),2) || '-' || hex(randomblob(6)))),
+  practitioner_id TEXT NOT NULL REFERENCES practitioners(id),
+  text TEXT NOT NULL,
+  use_count INTEGER DEFAULT 0,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_custom_advice_practitioner ON custom_advice(practitioner_id);
+
 -- Daily plan items ("Préparer ma journée" : ordre des patients à voir dans la journée)
 CREATE TABLE IF NOT EXISTS daily_plan_items (
   id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)),2) || '-' || substr('89ab',abs(random()) % 4 + 1, 1) || substr(hex(randomblob(2)),2) || '-' || hex(randomblob(6)))),

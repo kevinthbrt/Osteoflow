@@ -1,11 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   adviceHasLine,
   appendBlock,
   buildLexicon,
-  getAdviceChips,
   lexiconToPrompt,
-  rememberAdvice,
+  mergeAdviceChips,
   toggleAdviceLine,
   treatmentLinesToText,
   DEFAULT_ADVICE_CHIPS,
@@ -45,27 +44,16 @@ describe('treatment-dictation', () => {
     expect(adviceHasLine('- Chaleur locale', 'Chaleur locale')).toBe(true)
   })
 
-  describe('pastilles', () => {
-    beforeEach(() => {
-      const store = new Map<string, string>()
-      ;(globalThis as { localStorage?: unknown }).localStorage = {
-        getItem: (k: string) => store.get(k) ?? null,
-        setItem: (k: string, v: string) => { store.set(k, v) },
-        removeItem: (k: string) => { store.delete(k) },
-      }
+  describe('pastilles de conseils', () => {
+    it('propose les défauts sans conseil personnalisé', () => {
+      expect(mergeAdviceChips([])).toEqual(DEFAULT_ADVICE_CHIPS)
     })
 
-    it('propose les défauts sans historique', () => {
-      expect(getAdviceChips()).toEqual(DEFAULT_ADVICE_CHIPS)
-    })
-
-    it('met en tête les conseils les plus donnés', () => {
-      rememberAdvice(['Gainage quotidien'])
-      rememberAdvice(['Gainage quotidien', 'Chaleur locale'])
-      const chips = getAdviceChips()
+    it('met les conseils personnalisés en tête, sans doublon', () => {
+      const chips = mergeAdviceChips(['Gainage quotidien', 'chaleur locale.'])
       expect(chips[0]).toBe('Gainage quotidien')
-      expect(chips.filter((c) => c === 'Chaleur locale')).toHaveLength(1)
-      expect(chips.length).toBeLessThanOrEqual(8)
+      expect(chips[1]).toBe('chaleur locale.')
+      expect(chips.filter((c) => c.toLowerCase().startsWith('chaleur'))).toHaveLength(1)
     })
   })
 })

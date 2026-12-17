@@ -48,6 +48,7 @@ import { AnamnesisSummary, AnamnesisViewToggle } from '@/components/consultation
 import { useAnamnesisViewMode } from '@/hooks/use-anamnesis-view-mode'
 import { HypothesesDisplay } from '@/components/consultations/hypotheses-display'
 import { sectionsToMarkdown } from '@/lib/anamnesis'
+import { completePoint, encodeAnamnesisSummary, parseAnamnesisSummary, pointTopic } from '@/lib/anamnesis-highlights'
 import { HypothesesCard, type HypothesesState } from '@/components/consultations/hypotheses-card'
 import { applyHypothesisTestsToText, type HypothesesPayload, type TestResult } from '@/lib/hypotheses'
 import { MarkdownField } from '@/components/ui/markdown-field'
@@ -67,7 +68,7 @@ import { SessionControls, type DraftStatus } from '@/components/consultations/se
 import { PatientBanner } from '@/components/consultations/patient-banner'
 import { TreatmentDictation } from '@/components/consultations/treatment-dictation'
 import { AdviceChips } from '@/components/consultations/advice-chips'
-import { appendBlock, rememberAdvice } from '@/lib/consultations/treatment-dictation'
+import { appendBlock } from '@/lib/consultations/treatment-dictation'
 import { AtMentionDropdown } from '@/components/consultations/at-mention-dropdown'
 import {
   POST_SESSION_ADVICE_OPTIONS,
@@ -1656,6 +1657,25 @@ export function ConsultationForm({
     })
   }
 
+  // Réponse à un point « à compléter » (ou information libre) : ajoutée à la
+  // rubrique Compléments des cartes, et le point passe en « renseigné ».
+  const completeAnamnesis = (item: string | null, answer: string) => {
+    if (!anamnesisCardSections) return
+    const line = item ? `${pointTopic(item)} : ${answer}` : answer
+    const next = anamnesisCardSections.some((sec) => sec.id === 'complements')
+      ? anamnesisCardSections.map((sec) => (sec.id === 'complements' ? { ...sec, items: [...sec.items, line] } : sec))
+      : [...anamnesisCardSections, { id: 'complements', label: 'Compléments', icon: '➕', color: 'slate' as const, items: [line] }]
+    setAnamnesisCardSections(next)
+    setValue('anamnesis', sectionsToMarkdown(next), { shouldDirty: true })
+    if (item) {
+      const parsed = parseAnamnesisSummary(anamnesisSummaryText)
+      if (parsed.highlights) {
+        setAnamnesisSummaryText(encodeAnamnesisSummary(parsed.sentence, completePoint(parsed.highlights, item, answer)) ?? null)
+      }
+    }
+    setTimeout(saveDraftNow, 0)
+  }
+
   const formContent = (
     <form onSubmit={handleSubmit(onSubmit)} onKeyDown={handleKeyDown} className="space-y-6">
       <div className="space-y-6">
@@ -1860,7 +1880,13 @@ export function ConsultationForm({
                     />
                     {anamnesisCardSections && anamnesisViewMode === 'summary' ? (
                       <div className="space-y-1.5">
-                        <AnamnesisSummary reason={anamnesisCardReason} sections={anamnesisCardSections} sentence={anamnesisSummaryText} />
+                        <AnamnesisSummary
+                          reason={anamnesisCardReason}
+                          sections={anamnesisCardSections}
+                          sentence={anamnesisSummaryText}
+                          disabled={isLoading}
+                          onComplete={completeAnamnesis}
+                        />
                         {!isLoading && (
                           <button
                             type="button"
@@ -1990,7 +2016,6 @@ export function ConsultationForm({
                         if (text) setValue('examination', appendBlock(getValues('examination'), text), { shouldDirty: true })
                         if (dictatedAdvice.length > 0) {
                           setValue('advice', dictatedAdvice.reduce((acc, line) => appendBlock(acc, line), getValues('advice') || ''), { shouldDirty: true })
-                          rememberAdvice(dictatedAdvice)
                         }
                         toast({ title: 'Traitement ajouté', description: 'Relisez et corrigez si besoin.', variant: 'success' })
                         setTimeout(saveDraftNow, 0)
@@ -2147,6 +2172,7 @@ export function ConsultationForm({
                   <div id="sec-conseils" className="space-y-2.5 scroll-mt-24">
                     <SectionHeading icon={Lightbulb} title="Conseils donnés" tone={SECTION_TONES.conseils} />
                     <AdviceChips
+                      practitionerId={practitioner.id}
                       value={advice}
                       disabled={isLoading}
                       onChange={(next) => setValue('advice', next, { shouldDirty: true })}
@@ -2357,6 +2383,7 @@ export function ConsultationForm({
           onEditPatient={() => setShowEditPatient(true)}
           onOpenRecord={() => setShowRecord(true)}
           onViewConsultation={setViewingConsultation}
+          historyRefreshKey={medicalHistoryRefreshKey}
         />
         {formContent}
 

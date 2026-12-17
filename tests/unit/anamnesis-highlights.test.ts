@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  completePoint,
   encodeAnamnesisSummary,
   parseAnamnesisSummary,
+  pointTopic,
   sanitizeHighlights,
 } from '@/lib/anamnesis-highlights'
 
@@ -53,5 +55,19 @@ describe('anamnesis-highlights', () => {
 
   it('lit comme une phrase un texte qui commence par une accolade', () => {
     expect(parseAnamnesisSummary('{note libre').sentence).toBe('{note libre')
+  })
+
+  it('retire la mention « non abordé » du sujet', () => {
+    expect(pointTopic('Signes neurologiques non abordés')).toBe('Signes neurologiques')
+    expect(pointTopic('Sommeil')).toBe('Sommeil')
+  })
+
+  it('déplace un point complété et le conserve à l\'encodage', () => {
+    const h = sanitizeHighlights({ key_points: [], yellow_flags: [], to_explore: ['Sommeil non abordé', 'Stress'] })!
+    const done = completePoint(h, 'Sommeil non abordé', ' réveils nocturnes ')
+    expect(done.toExplore).toEqual(['Stress'])
+    expect(done.completed).toEqual([{ item: 'Sommeil non abordé', answer: 'réveils nocturnes' }])
+    const back = parseAnamnesisSummary(encodeAnamnesisSummary('Phrase.', done))
+    expect(back.highlights?.completed).toEqual(done.completed)
   })
 })

@@ -1,9 +1,11 @@
 'use client'
 
-import { FolderOpen, Pencil } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { FolderOpen, Pencil, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { calculateAge, cn, getInitials } from '@/lib/utils'
-import type { Consultation, MedicalHistoryEntry, Patient } from '@/types/database'
+import { createClient } from '@/lib/db/client'
+import type { Consultation, MedicalHistoryEntry, MedicalHistoryType, Patient } from '@/types/database'
 
 interface PatientBannerProps {
   patient: Patient
@@ -13,6 +15,22 @@ interface PatientBannerProps {
   onEditPatient: () => void
   onOpenRecord: () => void
   onViewConsultation: (consultation: Consultation) => void
+  /** Incrémenté quand l'IA ajoute des antécédents : relit la liste. */
+  historyRefreshKey?: number
+}
+
+const HISTORY_TYPE_LABELS: Record<MedicalHistoryType, string> = {
+  medical: 'Médical',
+  surgical: 'Chirurgical',
+  traumatic: 'Traumatique',
+  family: 'Familial',
+}
+const HISTORY_TYPE_ORDER: MedicalHistoryType[] = ['medical', 'surgical', 'traumatic', 'family']
+
+function entryDetail(entry: MedicalHistoryEntry): string | null {
+  if (entry.onset_date) return new Date(entry.onset_date).getFullYear().toString()
+  if (entry.onset_age != null) return `à ${entry.onset_age} ans`
+  return null
 }
 
 function shortDate(value: string): string {
@@ -32,7 +50,22 @@ export function PatientBanner({
   onEditPatient,
   onOpenRecord,
   onViewConsultation,
+  historyRefreshKey,
 }: PatientBannerProps) {
+  const [entries, setEntries] = useState<MedicalHistoryEntry[]>(medicalHistoryEntries)
+  // Modifications faites dans le dossier : la page est rafraîchie, la liste suit.
+  useEffect(() => { setEntries(medicalHistoryEntries) }, [medicalHistoryEntries])
+  // Antécédents ajoutés depuis la dictée : relecture locale.
+  useEffect(() => {
+    if (!historyRefreshKey) return
+    createClient()
+      .from('medical_history_entries')
+      .select('*')
+      .eq('patient_id', patient.id)
+      .order('display_order', { ascending: true })
+      .then(({ data }: { data: MedicalHistoryEntry[] | null }) => { if (data) setEntries(data) })
+  }, [historyRefreshKey, patient.id])
+
   const meta = [
     patient.gender ? (patient.gender === 'M' ? 'Homme' : 'Femme') : null,
     patient.birth_date ? `${calculateAge(patient.birth_date)} ans` : null,
@@ -40,8 +73,11 @@ export function PatientBanner({
     patient.sport_activity,
   ].filter(Boolean).join(' · ')
 
-  const vigilance = medicalHistoryEntries.filter((e) => e.is_vigilance)
-  const otherCount = medicalHistoryEntries.length - vigilance.length
+  // Vigilance d'abord, puis par type.
+  const sortedEntries = [...entries].sort((a, b) => {
+    if (a.is_vigilance !== b.is_vigilance) return a.is_vigilance ? -1 : 1
+    return HISTORY_TYPE_ORDER.indexOf(a.history_type) - HISTORY_TYPE_ORDER.indexOf(b.history_type)
+  })
 
   return (
     <section className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-border bg-card px-4 py-3 sm:px-5">
@@ -64,16 +100,6 @@ export function PatientBanner({
             Grossesse, terme {new Date(patient.pregnancy_due_date).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}
           </BannerPill>
         )}
-        {vigilance.map((entry) => (
-          <BannerPill key={entry.id} tone="warn" title={entry.note || undefined}>
-            {entry.description}
-          </BannerPill>
-        ))}
-        {otherCount > 0 && (
-          <BannerPill onClick={onOpenRecord} title="Voir les antécédents">
-            {otherCount} antécédent{otherCount > 1 ? 's' : ''}
-          </BannerPill>
-        )}
         {patient.notes && (
           <BannerPill tone="warn" title={patient.notes}>
             Note : {patient.notes}
@@ -89,6 +115,37 @@ export function PatientBanner({
           <FolderOpen className="h-4 w-4" />
           Dossier
         </Button>
+      </div>
+
+      {/* Antécédents : toujours visibles, vigilance en tête. */}
+      <div className="flex w-full flex-wrap items-baseline gap-x-2 gap-y-1.5 border-t border-border pt-2.5 text-[13px]">
+        <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Antécédents</span>
+        {sortedEntries.length === 0 ? (
+          <button type="button" onClick={onOpenRecord} className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
+            Aucun renseigné <Plus className="h-3 w-3" /> ajouter
+          </button>
+        ) : (
+          sortedEntries.map((entry) => {
+            const detail = entryDetail(entry)
+            return (
+              <span
+                key={entry.id}
+                title={entry.note || undefined}
+                className={cn(
+                  'inline-flex items-baseline gap-1.5 rounded-md border px-2 py-0.5',
+                  entry.is_vigilance
+                    ? 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200'
+                    : 'border-border bg-muted/30',
+                )}
+              >
+                <span className={cn('text-[11px]', entry.is_vigilance ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>
+                  {HISTORY_TYPE_LABELS[entry.history_type]}
+                </span>
+                <span>{entry.description}{detail ? `, ${detail}` : ''}</span>
+              </span>
+            )
+          })
+        )}
       </div>
     </section>
   )
