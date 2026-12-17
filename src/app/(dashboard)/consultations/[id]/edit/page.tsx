@@ -3,7 +3,6 @@ import Link from 'next/link'
 import { createClient } from '@/lib/db/server'
 import { ConsultationForm } from '@/components/consultations/consultation-form'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { ArrowLeft } from 'lucide-react'
 
 interface EditConsultationPageProps {
@@ -63,23 +62,13 @@ export default async function EditConsultationPage({ params }: EditConsultationP
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-4">
-        <Button variant="ghost" size="icon" asChild>
+      <div className="flex items-center gap-2">
+        <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
           <Link href={`/consultations/${id}`}>
             <ArrowLeft className="h-4 w-4" />
           </Link>
         </Button>
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">
-            Modifier la consultation
-          </h1>
-          <p className="text-muted-foreground flex items-center gap-2">
-            Patient:{' '}
-            <Badge variant="outline">
-              {patient.last_name} {patient.first_name}
-            </Badge>
-          </p>
-        </div>
+        <h1 className="text-sm font-medium text-muted-foreground">Modifier la consultation</h1>
       </div>
 
       <ConsultationForm

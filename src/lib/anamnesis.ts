@@ -15,6 +15,7 @@ export const SECTION_HEADINGS: Record<string, string> = {
   treatment: 'Traitements essayés',
   functional: 'Impact fonctionnel',
   red_flags: 'Drapeaux rouges',
+  complements: 'Compléments',
 }
 
 /** Reconstruit le texte markdown de l'anamnèse à partir des cartes structurées. */

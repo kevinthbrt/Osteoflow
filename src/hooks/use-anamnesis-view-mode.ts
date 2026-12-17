@@ -7,8 +7,9 @@ export type AnamnesisViewMode = 'detailed' | 'summary'
 const STORAGE_KEY = 'osteoflow:anamnesis-view-mode'
 const CHANGE_EVENT = 'osteoflow:anamnesis-view-mode-change'
 
-// Repli en mémoire si le stockage local est indisponible.
-let memoryMode: AnamnesisViewMode = 'detailed'
+// Synthèse par défaut (lecture en un coup d'œil) tant que le praticien n'a rien
+// choisi. Sert aussi de repli si le stockage local est indisponible.
+let memoryMode: AnamnesisViewMode = 'summary'
 
 function readStored(): AnamnesisViewMode {
   try {
@@ -25,8 +26,8 @@ function readStored(): AnamnesisViewMode {
  * fenêtre de détail) se synchronisent quand le praticien change de mode.
  */
 export function useAnamnesisViewMode(): [AnamnesisViewMode, (mode: AnamnesisViewMode) => void] {
-  // 'detailed' au premier rendu pour éviter un écart d'hydratation, puis lecture du choix mémorisé.
-  const [mode, setModeState] = useState<AnamnesisViewMode>('detailed')
+  // Valeur par défaut au premier rendu pour éviter un écart d'hydratation, puis lecture du choix mémorisé.
+  const [mode, setModeState] = useState<AnamnesisViewMode>('summary')
 
   useEffect(() => {
     setModeState(readStored())

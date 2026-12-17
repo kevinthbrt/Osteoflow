@@ -19,6 +19,26 @@ export interface ChangelogEntry {
  */
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.26.0',
+    date: '2026-12-07',
+    title: 'Une séance qui se lit d’un coup d’œil',
+    changes: [
+      { type: 'feature', text: "Nouvel écran de consultation : un bandeau patient en haut (âge, métier, sport, dernière séance, antécédents, ceux à surveiller en tête), ce que dit le patient à gauche, ce que vous faites à droite. Le reste du dossier (pièces jointes, fiches d’exercices, séances passées) s’ouvre avec le bouton « Dossier »." },
+      { type: 'feature', text: "La synthèse de l’anamnèse dictée va à l’essentiel : une phrase, l’état des drapeaux rouges et jaunes, quatre à six points clés, et seulement les oublis importants pour ce motif, sous « À compléter avant l’examen ». Répondez juste en dessous, au clavier ou au micro : la réponse rejoint l’anamnèse. Le détail complet reste dans « Détaillé »." },
+      { type: 'feature', text: "La douleur se situe sur une silhouette, face et dos, et jusqu’à trois chiffres clés (EVA, ancienneté, nombre d’épisodes) s’affichent dans le bandeau patient. Tout vient de ce que vous avez dicté, rien n’est deviné, et tout se corrige d’un clic : vos corrections sont gardées même si vous dictez à nouveau." },
+      { type: 'feature', text: "« Dicter le traitement et les conseils » : dites ce que vous avez fait, zone par zone, le texte est remis au propre avec votre vocabulaire (vos techniques et tests enregistrés aident la transcription), sans rien ajouter. Les conseils dictés rejoignent directement « Conseils donnés »." },
+      { type: 'feature', text: "Les conseils se donnent en un clic, en pastilles, vos plus fréquents en premier. « Ajouter un conseil personnalisé » l’enregistre pour les séances suivantes ; la petite croix au survol le retire." },
+      { type: 'feature', text: "Nouvel accueil : le prochain patient et « Démarrer la séance » en haut, quatre chiffres clés que vous choisissez parmi quinze (« Choisir mes chiffres »), Ma journée en frise et « À traiter » en tuiles." },
+      { type: 'feature', text: "L’agenda de la semaine passe en grille horaire : chaque rendez-vous à son heure, le trait rouge de l’heure actuelle, une jauge de remplissage par jour, et « Ouvrir en onglets » comme dans Ma journée." },
+      { type: 'feature', text: "Le bloc « Objectif » remplace « Progression » : semaine, mois et année avec le repère « attendu à ce jour », jours de congé d’avance, et la courbe de l’année avec sa projection au 31 décembre. Trois nouveaux blocs à afficher avec « Organiser » : l’activité des 6 derniers mois, les motifs du mois et les retours des questionnaires J+7." },
+      { type: 'fix', text: "Un patient marqué absent (même excusé) ou annulé sur Doctolib disparaît de l’agenda et du nombre de rendez-vous, et sort de Ma journée s’il n’a pas été vu. Avec l’extension 1.3, l’accueil se met à jour dans la minute qui suit une modification de l’agenda Doctolib." },
+      { type: 'fix', text: "Une douleur apparue « au réveil » n’est plus signalée à tort comme douleur nocturne à vérifier." },
+      { type: 'feature', text: "Nouveau bouton « Examens guidés » dans la séance, à côté des tests orthopédiques (abonnés OsteoUpgrade) : l’examen neurologique lombaire se remplit d’un clic, racine par racine (force, réflexes, sensibilité, tests neurodynamiques), avec des boutons « Tout normal » pour aller vite. Seul ce que vous renseignez passe dans le compte rendu inséré dans l’examen, et il se relit d’un coup d’œil : la conclusion en tête, une ligne par anomalie, ce qui est normal résumé en une ligne." },
+      { type: 'feature', text: "L’examen guidé vous alerte pendant que vous remplissez : drapeaux rouges qui imposent les urgences le jour même, signes qui demandent un avis médical rapide (dont une force cotée 3 ou moins), signes centraux (Babinski, clonus). Il indique aussi la racine la plus probable quand la topographie, les tests neurodynamiques et le déficit concordent." },
+      { type: 'feature', text: "Remplissage depuis le téléphone (bêta) : « Remplir sur le téléphone » affiche un QR code. Vous examinez le patient téléphone en main, « Envoyer à l’ordinateur », et l’examen s’affiche à l’écran pour relecture avant insertion. Chiffré, par le Wi-Fi du cabinet, sans passer par internet." },
+    ],
+  },
+  {
     version: '1.25.1',
     date: '2026-12-01',
     title: 'MyOsteoflow se met à l’heure des fêtes',

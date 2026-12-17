@@ -60,7 +60,8 @@ const PAIN_KEY_ORDER = ['localisation', 'intensite', 'type', 'irradiations', 'ir
 
 // Mots-clés d'alerte (formes sans accents comparées après normalisation).
 const RED_FLAG_KEYWORDS: { pattern: RegExp; label: string }[] = [
-  { pattern: /nocturne|reveil|reveille/, label: 'douleur nocturne' },
+  // « au réveil » décrit un horaire (raideur matinale), pas une douleur qui réveille.
+  { pattern: /nocturne|reveille|reveils|reveil (?:la nuit|nocturne)|la nuit/, label: 'douleur nocturne' },
   { pattern: /amaigri|perte de poids|perd du poids/, label: 'amaigrissement' },
   { pattern: /fievre|febri|sueurs/, label: 'fièvre / sueurs' },
   { pattern: /cancer|neoplas|tumeur|metasta|chimio/, label: 'contexte néoplasique' },
@@ -230,4 +231,5 @@ const SECTION_ICONS: Record<string, string> = {
   treatment: '💊',
   functional: '🚶',
   red_flags: '🚩',
+  complements: '➕',
 }

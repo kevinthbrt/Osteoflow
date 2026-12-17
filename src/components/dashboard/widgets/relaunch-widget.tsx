@@ -1,8 +1,9 @@
 'use client'
 
+import { CardHeading, DashCard } from '../dash-ui'
+
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { UserX, Clock, History, ArrowRight } from 'lucide-react'
 
@@ -37,16 +38,9 @@ export function RelaunchWidget() {
   }, [])
 
   return (
-    <Card className="border-border/30 h-full">
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
-            <UserX className="h-4 w-4 text-primary" />
-          </div>
-          <span className="text-primary">Relances patients</span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
+    <DashCard className="h-full pb-4" aria-labelledby="relaunch-title">
+      <CardHeading id="relaunch-title" icon={UserX} tint="rose" title="Relances patients" />
+      <div className="space-y-2 px-4 pt-3">
         {loading ? (
           <div className="space-y-2 animate-pulse">
             <div className="h-10 bg-muted/40 rounded-lg" />
@@ -56,7 +50,7 @@ export function RelaunchWidget() {
           <>
             <Link
               href="/messages?panel=relaunch"
-              className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-accent/50 transition-colors group"
+              className="flex items-center gap-3 rounded-2xl border border-border/70 bg-background/60 p-2.5 transition hover:border-primary/40 hover:bg-accent/60 group"
             >
               <div className="w-9 h-9 rounded-full bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center flex-shrink-0">
                 <Clock className="h-4 w-4 text-amber-600 dark:text-amber-400" />
@@ -70,7 +64,7 @@ export function RelaunchWidget() {
 
             <Link
               href="/messages?panel=relaunch"
-              className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-accent/50 transition-colors group"
+              className="flex items-center gap-3 rounded-2xl border border-border/70 bg-background/60 p-2.5 transition hover:border-primary/40 hover:bg-accent/60 group"
             >
               <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
                 <History className="h-4 w-4 text-primary" />
@@ -89,7 +83,7 @@ export function RelaunchWidget() {
             </Button>
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </DashCard>
   )
 }

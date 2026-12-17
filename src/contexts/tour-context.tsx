@@ -26,7 +26,7 @@ const STEPS = [
     element: '[data-tour="nav-dashboard"]',
     popover: {
       title: '📊 Tableau de bord',
-      description: `Votre page d'accueil : vos patients du jour avec « Démarrer la séance » pour le prochain, tout ce qui reste à traiter (factures impayées, suivis J+7, questionnaires reçus, messages), vos relances et vos contenus OsteoUpgrade. La météo s'affiche à côté du bonjour.`,
+      description: `Votre page d'accueil : le prochain patient avec « Démarrer la séance », vos chiffres clés (à choisir avec « Choisir mes chiffres »), votre journée, ce qui reste à traiter, l'agenda de la semaine, vos objectifs et l'activité du cabinet.`,
       side: 'right' as const,
     },
   },
@@ -50,7 +50,7 @@ const STEPS = [
     element: '[data-tour="dashboard-completion"]',
     popover: {
       title: '✅ Complétude du profil',
-      description: `Cette carte disparaît une fois votre profil à 100 %. Elle vous guide pas à pas pour configurer votre cabinet, vos types de séance, votre email d'envoi et vos objectifs de CA. Cliquez sur 'Compléter' pour accéder directement à la section concernée.`,
+      description: `Cette pastille disparaît une fois votre profil à 100 %. Cliquez dessus : elle liste ce qui reste à configurer (cabinet, types de séance, email d'envoi, objectifs de CA) avec un lien direct vers chaque réglage.`,
       side: 'bottom' as const,
     },
   },

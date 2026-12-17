@@ -4,7 +4,8 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { formatDistanceToNow } from 'date-fns'
 import { fr } from 'date-fns/locale'
-import { CalendarDays, Check, FolderOpen, Play, RotateCcw, UserSearch } from 'lucide-react'
+import { CalendarDays, Check, FolderOpen, PanelTop, Play, RotateCcw, UserSearch } from 'lucide-react'
+import { openPatientTabs } from '@/components/layout/patient-tabs'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -13,6 +14,7 @@ import { DoctolibImportPanel } from '@/components/day-plan/doctolib-import-panel
 import { createClient } from '@/lib/db/client'
 import { localTime } from '@/lib/doctolib/import'
 import { dayString, displayedWeek } from '@/lib/doctolib/week'
+import { DashCard, IconBadge } from './dash-ui'
 
 /**
  * Agenda Doctolib de la semaine, synchronisé par l'extension. Large : une
@@ -73,7 +75,19 @@ function isOver(entry: Entry, now: number) {
   return Number.isFinite(end) && end <= now
 }
 
-function EntryCard({ entry, day, today, now, compact, actions }: { entry: Entry; day: string; today: string; now: number; compact?: boolean; actions: Actions }) {
+/** Minutes depuis minuit, d'après l'heure locale écrite dans la date Doctolib. */
+function minutesOf(iso: string) {
+  const [h, m] = localTime(iso).split(':').map(Number)
+  return Number.isFinite(h) ? h * 60 + (m || 0) : null
+}
+
+const BLOCK_TONES: Record<Tone, string> = {
+  plan: 'border-l-success bg-success-soft text-foreground',
+  review: 'border-l-warning bg-warning-soft text-foreground',
+  other: 'border-l-slate-300 bg-slate-100 text-foreground dark:border-l-slate-600 dark:bg-slate-800',
+}
+
+function EntryCard({ entry, day, today, now, compact, block, actions }: { entry: Entry; day: string; today: string; now: number; compact?: boolean; block?: { top: number; height: number }; actions: Actions }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const tone = toneOf(entry, day, today)
@@ -84,6 +98,34 @@ function EntryCard({ entry, day, today, now, compact, actions }: { entry: Entry;
     <li>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
+          {block ? (
+            <button
+              type="button"
+              title={[TONE_TITLE[tone], entry.seen ? 'Vu' : null, entry.firstVisit ? 'Premier rendez-vous' : null, `${time} · ${entry.firstName} ${entry.lastName}`].filter(Boolean).join(' · ')}
+              style={{ top: block.top, height: block.height }}
+              className={cn(
+                'absolute inset-x-1 flex items-start gap-1.5 overflow-hidden rounded-lg border-l-[3px] px-1.5 py-1 text-left text-[12px] leading-tight shadow-sm transition hover:z-10 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                BLOCK_TONES[tone],
+                (past || entry.seen) && 'opacity-55'
+              )}
+            >
+              {block.height >= 34 && (
+                <span className={cn('mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full text-[9px] font-bold text-white', entry.firstVisit ? 'bg-violet-500' : 'bg-slate-500')}>
+                  {entry.seen ? <Check className="h-3 w-3" aria-label="Vu" /> : `${entry.firstName.charAt(0)}${entry.lastName.charAt(0)}`.toUpperCase()}
+                </span>
+              )}
+              <span className="min-w-0">
+                <span className={cn('block truncate font-semibold', entry.seen && 'line-through decoration-muted-foreground/60')}>
+                  {entry.firstName.charAt(0)}. <span className="uppercase">{entry.lastName}</span>
+                </span>
+                {block.height >= 34 && (
+                  <span className="block truncate text-[10.5px] tabular-nums text-muted-foreground">
+                    {localTime(entry.start)}{entry.firstVisit ? ' · 1re' : ''}
+                  </span>
+                )}
+              </span>
+            </button>
+          ) : (
           <button
             type="button"
             title={[TONE_TITLE[tone], entry.seen ? 'Vu' : null, entry.firstVisit ? 'Premier rendez-vous' : null, `${entry.firstName} ${entry.lastName}`].filter(Boolean).join(' · ')}
@@ -110,6 +152,7 @@ function EntryCard({ entry, day, today, now, compact, actions }: { entry: Entry;
               </span>
             )}
           </button>
+          )}
         </PopoverTrigger>
         <PopoverContent className="w-64 p-3" align="start">
           <p className="text-sm font-semibold">
@@ -206,6 +249,97 @@ function DayList({ list, day, today, now, compact, actions }: { list: Entry[]; d
   )
 }
 
+const HOUR_PX = 58
+
+/** Grille horaire de la semaine : les rendez-vous placés selon leur heure. */
+function TimeGrid({ days, shownDays, today, now, actions }: { days: Record<string, Entry[]>; shownDays: string[]; today: string; now: number; actions: Actions }) {
+  const all = shownDays.flatMap((day) => days[day] ?? [])
+  const starts = all.map((e) => minutesOf(e.start)).filter((m): m is number => m !== null)
+  const ends = all.map((e) => (e.end ? minutesOf(e.end) : null) ?? (minutesOf(e.start) ?? 0) + 45)
+  const first = Math.min(8, ...starts.map((m) => Math.floor(m / 60)))
+  const last = Math.max(19, ...ends.map((m) => Math.ceil(m / 60)))
+  const hours = Array.from({ length: last - first }, (_, i) => first + i)
+  const height = hours.length * HOUR_PX
+  const toPx = (minutes: number) => ((minutes - first * 60) / 60) * HOUR_PX
+  const current = new Date(now)
+  const nowMinutes = current.getHours() * 60 + current.getMinutes()
+  const showNow = shownDays.includes(today) && nowMinutes >= first * 60 && nowMinutes <= last * 60
+  const counts = shownDays.map((day) => days[day]?.length ?? 0)
+  const busiest = Math.max(1, ...counts)
+
+  return (
+    <div className="flex-1 overflow-x-auto px-3 pb-4 pt-2">
+      <div className="grid min-w-[560px]" style={{ gridTemplateColumns: `44px repeat(${shownDays.length}, minmax(0, 1fr))` }}>
+        <div />
+        {shownDays.map((day, i) => {
+          const isToday = day === today
+          return (
+            <Link
+              key={day}
+              href={`/day-plan?date=${day}`}
+              className={cn('mx-0.5 mb-2 rounded-xl px-2 py-1.5 text-center transition-colors hover:bg-accent', isToday && 'bg-primary text-primary-foreground hover:bg-primary/90', day < today && 'opacity-60')}
+            >
+              <span className={cn('block text-[10.5px] font-semibold uppercase tracking-wide', isToday ? 'text-primary-foreground/80' : 'text-muted-foreground')}>
+                {weekdayShort.format(dayDate(day)).replace('.', '')}
+              </span>
+              <span className="block text-lg font-bold leading-tight tabular-nums">{dayDate(day).getDate()}</span>
+              <span className={cn('mx-auto mt-1 block h-1 w-10 overflow-hidden rounded-full', isToday ? 'bg-white/25' : 'bg-muted')} title={`${counts[i]} rendez-vous`}>
+                <span className={cn('block h-full rounded-full', isToday ? 'bg-white' : 'bg-primary/60')} style={{ width: `${(counts[i] / busiest) * 100}%` }} />
+              </span>
+            </Link>
+          )
+        })}
+
+        <div className="relative" style={{ height }}>
+          {hours.map((hour) => (
+            <span key={hour} className="absolute right-2 -translate-y-1/2 text-[10.5px] tabular-nums text-muted-foreground" style={{ top: toPx(hour * 60) }}>
+              {hour === first ? '' : `${hour}h`}
+            </span>
+          ))}
+        </div>
+        {shownDays.map((day) => {
+          const list = days[day] ?? []
+          const isToday = day === today
+          return (
+            <div key={day} className={cn('relative mx-0.5 rounded-lg', isToday && 'bg-primary/[0.04]')} style={{ height }}>
+              {hours.map((hour) => (
+                <span key={hour} className="absolute inset-x-0 border-t border-dashed border-border/70" style={{ top: toPx(hour * 60) }} />
+              ))}
+              <ul className="absolute inset-0">
+                {list.map((entry) => {
+                  const start = minutesOf(entry.start)
+                  if (start === null) return null
+                  const end = (entry.end ? minutesOf(entry.end) : null) ?? start + 45
+                  return (
+                    <EntryCard
+                      key={entry.doctolibId}
+                      entry={entry}
+                      day={day}
+                      today={today}
+                      now={now}
+                      block={{ top: toPx(start) + 1, height: Math.max(22, toPx(end) - toPx(start) - 2) }}
+                      actions={actions}
+                    />
+                  )
+                })}
+              </ul>
+              {isToday && showNow && (
+                <div aria-label="Maintenant" className="pointer-events-none absolute inset-x-0 z-20 flex items-center" style={{ top: toPx(nowMinutes) }}>
+                  <span className="-ml-1 h-2 w-2 rounded-full bg-destructive" />
+                  <span className="h-[1.5px] flex-1 bg-destructive" />
+                </div>
+              )}
+              {list.length === 0 && (
+                <p className="absolute inset-x-0 top-3 text-center text-[11.5px] text-muted-foreground/70">Libre</p>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 export function WeekAgendaPanel({ size }: { size: 1 | 2 | 3 }) {
   const [data, setData] = useState<{ syncedAt: string | null; days: Record<string, Entry[]> } | null>(null)
   const week = useMemo(() => displayedWeek(), [])
@@ -264,14 +398,19 @@ export function WeekAgendaPanel({ size }: { size: 1 | 2 | 3 }) {
     0
   )
   const firstReviewDay = week.days.find((day) => day >= today && (days[day] ?? []).some((entry) => !entry.inPlan && !entry.handled))
+  // Patients du jour reliés à un dossier, dans l'ordre des rendez-vous, sans doublon
+  const todayPatients = (days[today] ?? [])
+    .filter((entry) => entry.patientId && !entry.ignored)
+    .filter((entry, index, list) => list.findIndex((other) => other.patientId === entry.patientId) === index)
+    .map((entry) => ({ id: entry.patientId!, first_name: entry.firstName, last_name: entry.lastName }))
   // Samedi et dimanche seulement s'ils ont des rendez-vous
   const shownDays = week.days.filter((day, index) => index < 5 || (days[day]?.length ?? 0) > 0)
 
   return (
-    <section className="glass-card flex h-full flex-col rounded-xl" aria-labelledby="week-agenda-title">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 card-head border-b px-5 py-4">
-        <CalendarDays className="h-4 w-4 text-muted-foreground" />
-        <h2 id="week-agenda-title" className="text-base font-semibold">Agenda de la semaine</h2>
+    <DashCard className="flex h-full flex-col" aria-labelledby="week-agenda-title">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 pb-2 pt-5">
+        <IconBadge icon={CalendarDays} tint="blue" />
+        <h2 id="week-agenda-title" className="text-[15px] font-semibold">Agenda de la semaine</h2>
         {data?.syncedAt && (
           <span className="text-[13px] text-muted-foreground">
             {total} rendez-vous · Doctolib, {formatDistanceToNow(new Date(data.syncedAt), { addSuffix: true, locale: fr })}
@@ -284,11 +423,25 @@ export function WeekAgendaPanel({ size }: { size: 1 | 2 | 3 }) {
             <span className="inline-flex items-center gap-1.5"><span className="rounded bg-primary/10 px-1 text-[10px] font-semibold uppercase text-primary">1re</span>Premier rendez-vous</span>
           </span>
         )}
+        {todayPatients.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              const upcoming = (days[today] ?? []).find((entry) => entry.patientId && !entry.ignored && !entry.seen && !isOver(entry, Date.now()))
+              openPatientTabs({ patients: todayPatients, focusId: upcoming?.patientId ?? todayPatients[0].id })
+            }}
+            title="Un onglet par patient du jour, dans l’ordre des rendez-vous"
+            className="ml-auto inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+          >
+            <PanelTop className="h-4 w-4" />
+            Ouvrir en onglets
+          </button>
+        )}
         {toReview > 0 && (
           <button
             type="button"
             onClick={() => setReviewDay(firstReviewDay ?? today)}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-medium text-warning hover:underline"
+            className={cn(todayPatients.length === 0 && 'ml-auto', 'inline-flex items-center gap-1.5 rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-medium text-warning hover:underline')}
           >
             {toReview} à vérifier
           </button>
@@ -309,38 +462,7 @@ export function WeekAgendaPanel({ size }: { size: 1 | 2 | 3 }) {
           </Link>
         </div>
       ) : size === 3 ? (
-        <div className="grid flex-1 grid-cols-1 divide-y divide-border/70 sm:grid-cols-[repeat(var(--cols),minmax(0,1fr))] sm:divide-x sm:divide-y-0" style={{ ['--cols' as string]: shownDays.length }}>
-          {shownDays.map((day) => {
-            const list = days[day] ?? []
-            const isToday = day === today
-            return (
-              <div key={day} className={cn('min-w-0 px-2 py-3', isToday && 'bg-accent/30')}>
-                <Link
-                  href={`/day-plan?date=${day}`}
-                  className={cn('mb-2 flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-accent', day < today && 'opacity-60')}
-                >
-                  <span className={cn('text-[11px] font-semibold uppercase tracking-wide', isToday ? 'text-primary' : 'text-muted-foreground')}>
-                    {weekdayShort.format(dayDate(day)).replace('.', '')}
-                  </span>
-                  <span
-                    className={cn(
-                      'flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-sm font-semibold tabular-nums',
-                      isToday ? 'bg-primary text-primary-foreground' : 'text-foreground'
-                    )}
-                  >
-                    {dayDate(day).getDate()}
-                  </span>
-                  {list.length > 0 && <span className="ml-auto text-[11px] text-muted-foreground">{list.length} rdv</span>}
-                </Link>
-                {list.length === 0 ? (
-                  <p className="px-2 py-1.5 text-[13px] text-muted-foreground/70">Aucun rendez-vous</p>
-                ) : (
-                  <DayList list={list} day={day} today={today} now={now} actions={actions} />
-                )}
-              </div>
-            )
-          })}
-        </div>
+        <TimeGrid days={days} shownDays={shownDays} today={today} now={now} actions={actions} />
       ) : (
         <div className="flex-1 space-y-3 px-3 py-3">
           {week.days.filter((day) => day >= today && (days[day]?.length ?? 0) > 0).slice(0, size === 1 ? 2 : 4).map((day) => (
@@ -376,6 +498,6 @@ export function WeekAgendaPanel({ size }: { size: 1 | 2 | 3 }) {
           )}
         </DialogContent>
       </Dialog>
-    </section>
+    </DashCard>
   )
 }

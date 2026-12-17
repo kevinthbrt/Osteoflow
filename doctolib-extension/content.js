@@ -14,6 +14,9 @@
   let detectedAgendaIds = null
   /** Jour affiché quand l'agenda est en vue jour, sinon null (aujourd'hui) */
   let displayedDay = null
+  /** Synchronisation automatique lancée (agenda vu au moins une fois) */
+  let started = false
+  let changeTimer = null
 
   const remember = (url) => {
     const match = typeof url === 'string' && url.match(AGENDA_PATTERN)
@@ -22,6 +25,12 @@
     const range = url.match(DAY_PATTERN)
     displayedDay = range && range[1] === range[2] ? range[1] : null
     setTimeout(onAgendaReady, 0)
+    // L'agenda se recharge après chaque modification (patient absent,
+    // rendez-vous déplacé ou annulé) : on renvoie la semaine peu après.
+    if (started && !syncing) {
+      clearTimeout(changeTimer)
+      changeTimer = setTimeout(() => sync(false, CHANGE_GAP).catch(() => {}), 3000)
+    }
   }
 
   // L'agenda affiché demande lui-même ses rendez-vous : on note l'identifiant
@@ -56,6 +65,8 @@
   // ── Synchronisation automatique de la semaine ──
   const SYNC_EVERY = 10 * 60 * 1000
   const MIN_GAP = 4 * 60 * 1000
+  /** Délai minimal entre deux envois déclenchés par une modification de l'agenda */
+  const CHANGE_GAP = 30 * 1000
 
   const dayString = (d) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -121,13 +132,14 @@
   /**
    * Envoie la semaine (et le jour affiché s'il est en dehors) à MyOsteoFlow.
    * `force` : clic du praticien ; sinon, au plus une fois toutes les 4 minutes
-   * pour tous les onglets Doctolib ouverts.
+   * pour tous les onglets Doctolib ouverts (30 secondes après une
+   * modification de l'agenda).
    */
-  async function sync(force) {
+  async function sync(force, minGap = MIN_GAP) {
     if (syncing) return lastResult
     const config = await settings()
     if (!force && config.autoSync === false) return null
-    if (!force && config.lastSyncAt && Date.now() - config.lastSyncAt < MIN_GAP) return null
+    if (!force && config.lastSyncAt && Date.now() - config.lastSyncAt < minGap) return null
     const agendaIds = (config.agenda || detectedAgendaIds || '').trim()
     if (!agendaIds) {
       if (force) throw new Error('Affichez votre agenda, puis réessayez.')
@@ -239,7 +251,6 @@
   }
 
   // Dès que l'agenda est là, puis régulièrement et au retour sur l'onglet.
-  let started = false
   function onAgendaReady() {
     if (window.top !== window) return
     showButton()
