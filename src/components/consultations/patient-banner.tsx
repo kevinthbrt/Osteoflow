@@ -84,12 +84,12 @@ export function PatientBanner({
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
         {getInitials(patient.first_name, patient.last_name)}
       </span>
-      <div className="min-w-0">
+      <div className="min-w-[12rem] flex-1">
         <p className="truncate font-semibold leading-tight">{patient.first_name} {patient.last_name}</p>
-        {meta && <p className="truncate text-[13px] text-muted-foreground">{meta}</p>}
+        {meta && <p className="line-clamp-2 text-[13px] text-muted-foreground" title={meta}>{meta}</p>}
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5 overflow-hidden">
         {lastConsultation && (
           <BannerPill onClick={() => onViewConsultation(lastConsultation)} title="Voir la séance précédente">
             Dernière séance {shortDate(lastConsultation.date_time)} : {lastConsultation.reason}
@@ -163,7 +163,7 @@ function BannerPill({
   onClick?: () => void
 }) {
   const className = cn(
-    'inline-flex max-w-[22rem] items-center rounded-full border px-2.5 py-0.5 text-xs',
+    'inline-flex min-w-0 max-w-[min(22rem,100%)] items-center rounded-full border px-2.5 py-0.5 text-xs',
     tone === 'neutral' && 'border-border bg-muted/40 text-muted-foreground',
     tone === 'warn' && 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300',
     tone === 'pink' && 'border-pink-200 bg-pink-50 text-pink-700 dark:border-pink-900 dark:bg-pink-950/30 dark:text-pink-300',
