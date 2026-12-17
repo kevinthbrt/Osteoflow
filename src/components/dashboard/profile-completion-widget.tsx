@@ -143,6 +143,7 @@ export function ProfileCompletionChip() {
     <Popover>
       <PopoverTrigger asChild>
         <button
+          data-tour="dashboard-completion"
           type="button"
           className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 py-1 pl-1.5 pr-3 text-[12.5px] text-slate-100 backdrop-blur transition-colors hover:bg-white/15"
         >
