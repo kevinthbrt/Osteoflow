@@ -6,6 +6,7 @@ import { useVoiceTranscription } from '@/hooks/use-voice-transcription'
 import { cn } from '@/lib/utils'
 import { buildAnamnesisSummary, type AnamnesisSummary as AnamnesisSummaryData } from '@/lib/anamnesis-summary'
 import { parseAnamnesisSummary, pointTopic, type AnamnesisHighlights } from '@/lib/anamnesis-highlights'
+import { BodyMap, LocatePainButton } from '@/components/consultations/body-map'
 import type { AnamnesisSection } from '@/components/consultations/anamnesis-recorder'
 import { useAnamnesisSummaryDiscovered, type AnamnesisViewMode } from '@/hooks/use-anamnesis-view-mode'
 
@@ -19,6 +20,8 @@ interface AnamnesisSummaryProps {
    * (item null). Absent : synthèse en lecture seule.
    */
   onComplete?: (item: string | null, answer: string) => void
+  /** Correction manuelle des points clés (silhouette). Absent : lecture seule. */
+  onHighlightsChange?: (next: AnamnesisHighlights) => void
   disabled?: boolean
 }
 
@@ -31,7 +34,7 @@ interface AnamnesisSummaryProps {
  * l'état des drapeaux, 3 à 6 faits qui comptent et les oublis importants. Sans
  * eux (consultations plus anciennes) : toutes les rubriques condensées.
  */
-export function AnamnesisSummary({ reason, sections, sentence, onComplete, disabled }: AnamnesisSummaryProps) {
+export function AnamnesisSummary({ reason, sections, sentence, onComplete, onHighlightsChange, disabled }: AnamnesisSummaryProps) {
   const summary = useMemo(() => buildAnamnesisSummary(sections, reason), [sections, reason])
   const parsed = useMemo(() => parseAnamnesisSummary(sentence), [sentence])
   return (
@@ -42,6 +45,7 @@ export function AnamnesisSummary({ reason, sections, sentence, onComplete, disab
           phrase={parsed.sentence}
           highlights={parsed.highlights}
           onComplete={onComplete}
+          onHighlightsChange={onHighlightsChange}
           disabled={disabled}
         />
       ) : (
@@ -145,14 +149,19 @@ function HighlightsSummary({
   phrase,
   highlights,
   onComplete,
+  onHighlightsChange,
   disabled,
 }: {
   summary: AnamnesisSummaryData
   phrase: string | null
   highlights: AnamnesisHighlights
   onComplete?: (item: string | null, answer: string) => void
+  onHighlightsChange?: (next: AnamnesisHighlights) => void
   disabled?: boolean
 }) {
+  const [editingMap, setEditingMap] = useState(false)
+  const painMap = highlights.painMap ?? []
+  const showMap = painMap.length > 0 || editingMap
   const { redFlags, redFlagHints } = summary
   const { keyPoints, yellowFlags, toExplore } = highlights
   const completed = highlights.completed ?? []
@@ -160,7 +169,9 @@ function HighlightsSummary({
 
   return (
     <div className="space-y-4 text-sm">
-      {text && <p className="text-[15px] font-medium leading-snug text-foreground">{text}</p>}
+      <div className={cn('flex items-start gap-4', !showMap && 'block')}>
+      <div className="min-w-0 flex-1 space-y-3">
+      {text && <p className="text-base font-medium leading-snug text-foreground">{text}</p>}
 
       <div className="flex flex-wrap gap-1.5">
         {redFlags.status === 'clear' && (
@@ -172,6 +183,22 @@ function HighlightsSummary({
         {yellowFlags.length > 0 && (
           <Pill tone="warn">Drapeau jaune : {yellowFlags.join(', ')}</Pill>
         )}
+        {!showMap && onHighlightsChange && (
+          <LocatePainButton onClick={() => setEditingMap(true)} disabled={disabled} />
+        )}
+      </div>
+      </div>
+      {showMap && (
+        <div className="shrink-0">
+          <BodyMap
+            painMap={painMap}
+            editing={editingMap}
+            onEditingChange={setEditingMap}
+            disabled={disabled}
+            onChange={onHighlightsChange ? (next) => onHighlightsChange({ ...highlights, painMap: next, painMapEdited: true }) : undefined}
+          />
+        </div>
+      )}
       </div>
 
       {redFlags.status === 'present' && (

@@ -48,7 +48,7 @@ import { AnamnesisSummary, AnamnesisViewToggle } from '@/components/consultation
 import { useAnamnesisViewMode } from '@/hooks/use-anamnesis-view-mode'
 import { HypothesesDisplay } from '@/components/consultations/hypotheses-display'
 import { sectionsToMarkdown } from '@/lib/anamnesis'
-import { completePoint, encodeAnamnesisSummary, parseAnamnesisSummary, pointTopic } from '@/lib/anamnesis-highlights'
+import { completePoint, encodeAnamnesisSummary, keepManualEdits, parseAnamnesisSummary, pointTopic, type AnamnesisHighlights } from '@/lib/anamnesis-highlights'
 import { HypothesesCard, type HypothesesState } from '@/components/consultations/hypotheses-card'
 import { applyHypothesisTestsToText, type HypothesesPayload, type TestResult } from '@/lib/hypotheses'
 import { MarkdownField } from '@/components/ui/markdown-field'
@@ -125,6 +125,23 @@ function SectionHeading({
     </div>
   )
 }
+
+/** Carte d'une zone de la consultation, repérée par un liseré de couleur. */
+function ZoneCard({ accent, children }: { accent: string; children: React.ReactNode }) {
+  return (
+    <Card className="relative min-w-0 overflow-hidden">
+      <span aria-hidden className={cn('absolute bottom-5 left-0 top-5 w-[3px] rounded-r-full', accent)} />
+      <CardContent className="space-y-4 p-6">{children}</CardContent>
+    </Card>
+  )
+}
+
+const ZONE_ACCENTS = {
+  anamnese: 'bg-blue-500',
+  hypotheses: 'bg-violet-500',
+  examen: 'bg-emerald-500',
+  conseils: 'bg-amber-500',
+} as const
 
 const SECTION_TONES = {
   anamnese: 'bg-blue-100 text-blue-600 dark:bg-blue-950/50 dark:text-blue-300',
@@ -1676,6 +1693,14 @@ export function ConsultationForm({
     setTimeout(saveDraftNow, 0)
   }
 
+  /** Correction manuelle des points clés (silhouette, chiffres du bandeau). */
+  const updateHighlights = (next: AnamnesisHighlights) => {
+    const parsed = parseAnamnesisSummary(anamnesisSummaryTextRef.current)
+    setAnamnesisSummaryText(encodeAnamnesisSummary(parsed.sentence, next) ?? null)
+    setTimeout(saveDraftNow, 0)
+  }
+  const currentHighlights = parseAnamnesisSummary(anamnesisSummaryText).highlights
+
   const formContent = (
     <form onSubmit={handleSubmit(onSubmit)} onKeyDown={handleKeyDown} className="space-y-6">
       <div className="space-y-6">
@@ -1727,148 +1752,8 @@ export function ConsultationForm({
           </div>
 
           <div className="grid items-start gap-5 lg:grid-cols-2">
-            <Card className="min-w-0">
-              <CardContent className="space-y-8 p-6">
-                  <AnamnesisRecorder
-                    key={currentPatient.id}
-                    patientId={currentPatient.id}
-                    reason={reason}
-                    onHypothesesStart={() => {
-                      setHypothesesLoading(true)
-                      setHypothesesError(null)
-                    }}
-                    onHypothesesReady={(payload) => {
-                      setHypothesesLoading(false)
-                      if (payload) {
-                        setHypotheses(payload as unknown as HypothesesPayload)
-                        setHypothesesState(undefined)
-                        hypothesesResultsRef.current = {}
-                        // Sauvegarde immédiate — les hypothèses doivent survivre à une
-                        // mise en veille qui surviendrait avant l'intervalle de 30s.
-                        setTimeout(saveDraftNow, 0)
-                      }
-                    }}
-                    onApply={(data) => {
-                      if (data.reason) setValue('reason', data.reason, { shouldDirty: true })
-                      if (data.sections && data.sections.length > 0) {
-                        setAnamnesisCardSections(data.sections)
-                        setAnamnesisCardReason(data.reason)
-                        setAnamnesisSummaryText(data.summary ?? null)
-                        // Texte dérivé des cartes (source unique) pour lettres/exports/recherche.
-                        setValue('anamnesis', sectionsToMarkdown(data.sections), { shouldDirty: true })
-                      } else if (data.anamnesis) {
-                        // Repli : ancien format / échec de structuration.
-                        setValue('anamnesis', data.anamnesis, { shouldDirty: true })
-                      }
-                      // Sauvegarde immédiate — sans attendre le debounce de 3s
-                      // car l'utilisateur peut mettre l'ordi en veille juste après.
-                      setTimeout(saveDraftNow, 0)
-                    }}
-                    disabled={isLoading}
-                    patientContext={patientClinicalContext}
-                    onPatientFieldsDetected={async (fields) => {
-                      const failedKeys: (keyof typeof fields)[] = []
-                      // Messages d'erreur réels (SQLite/API) pour les faire remonter dans le toast
-                      // et la console DevTools — sinon l'échec reste opaque côté utilisateur.
-                      const errorDetails: string[] = []
-                      // Défense en profondeur : le LLM (ou un brouillon sauvegardé avant
-                      // le correctif) peut fournir un tableau au lieu d'une chaîne, ce qui
-                      // fait planter l'insert SQLite ("Too many parameter values"). On
-                      // aplatit toute valeur en chaîne avant de toucher la base.
-                      const toText = (v: unknown): string =>
-                        Array.isArray(v)
-                          ? v.map((x) => (x == null ? '' : String(x).trim())).filter(Boolean).join(', ')
-                          : v == null ? '' : String(v).trim()
-
-                      // Flat patient fields (replace) — indépendant des antécédents ci-dessous.
-                      const patientUpdates: Pick<Patient, 'profession' | 'sport_activity' | 'primary_physician' | 'pregnancy_due_date'> = {
-                        profession: currentPatient.profession,
-                        sport_activity: currentPatient.sport_activity,
-                        primary_physician: currentPatient.primary_physician,
-                        pregnancy_due_date: currentPatient.pregnancy_due_date,
-                      }
-                      const patientFieldKeys: (keyof typeof fields)[] = ['profession', 'sport_activity', 'primary_physician', 'pregnancy_due_date']
-                      let hasPatientUpdate = false
-                      for (const key of patientFieldKeys) {
-                        if (fields[key] !== undefined) { (patientUpdates as Record<string, unknown>)[key] = toText(fields[key]); hasPatientUpdate = true }
-                      }
-                      if (hasPatientUpdate) {
-                        // db.update() ne *jette* pas : il renvoie { error }. Il faut le lire
-                        // explicitement, sinon une erreur passait totalement inaperçue.
-                        try {
-                          const { error } = await db.from('patients').update(patientUpdates).eq('id', currentPatient.id)
-                          if (error) throw new Error(error.message)
-                          setCurrentPatient((prev) => ({ ...prev, ...patientUpdates }))
-                        } catch (e) {
-                          const msg = e instanceof Error ? e.message : String(e)
-                          console.error('[patient-fields] Échec mise à jour patient:', msg)
-                          errorDetails.push(msg)
-                          failedKeys.push(...patientFieldKeys.filter((key) => fields[key] !== undefined))
-                        }
-                      }
-
-                      // History fields → insert into medical_history_entries.
-                      // Chaque antécédent est traité indépendamment : l'échec de l'un ne doit pas
-                      // empêcher l'injection des suivants (sinon "Valider tout" s'arrête au premier échec).
-                      const historyMap: { field: keyof typeof fields; type: MedicalHistoryType }[] = [
-                        { field: 'surgical_history', type: 'surgical' },
-                        { field: 'trauma_history', type: 'traumatic' },
-                        { field: 'medical_history', type: 'medical' },
-                        { field: 'family_history', type: 'family' },
-                      ]
-                      let historyInserted = false
-                      for (const { field, type } of historyMap) {
-                        const raw = fields[field]
-                        if (raw === undefined) continue
-                        // Une entrée medical_history_entries PAR antécédent détecté :
-                        // le champ peut contenir plusieurs ATCD distincts (tableau).
-                        const items = (Array.isArray(raw) ? raw : [raw])
-                          .map((x) => (x == null ? '' : String(x).trim()))
-                          .filter(Boolean)
-                        if (items.length === 0) continue
-                        let fieldFailed = false
-                        for (const description of items) {
-                          try {
-                            const { error } = await db.from('medical_history_entries').insert({
-                              patient_id: currentPatient.id,
-                              history_type: type,
-                              description,
-                              onset_date: null,
-                              onset_age: null,
-                              onset_duration_value: null,
-                              onset_duration_unit: null,
-                              is_vigilance: false,
-                              note: null,
-                            })
-                            if (error) throw new Error(error.message)
-                            historyInserted = true
-                          } catch (e) {
-                            const msg = e instanceof Error ? e.message : String(e)
-                            console.error(`[patient-fields] Échec insertion antécédent (${type}):`, msg)
-                            errorDetails.push(msg)
-                            fieldFailed = true
-                          }
-                        }
-                        // On ne marque le champ en échec que si au moins une entrée a échoué,
-                        // pour le laisser affiché et permettre de réessayer.
-                        if (fieldFailed) failedKeys.push(field)
-                      }
-                      if (historyInserted) setMedicalHistoryRefreshKey((k) => k + 1)
-
-                      if (failedKeys.length === 0) {
-                        toast({ title: 'Dossier patient mis à jour', variant: 'success' })
-                      } else {
-                        toast({
-                          title: failedKeys.length === Object.keys(fields).length
-                            ? 'Erreur lors de la mise à jour'
-                            : `Dossier mis à jour partiellement (${failedKeys.length} élément(s) en échec)`,
-                          description: errorDetails[0],
-                          variant: 'destructive',
-                        })
-                      }
-                      return failedKeys
-                    }}
-                  />
+            <div className="min-w-0 space-y-5">
+            <ZoneCard accent={ZONE_ACCENTS.anamnese}>
                   <div id="sec-anamnese" className="space-y-2.5 scroll-mt-24">
                     <SectionHeading
                       icon={FileText}
@@ -1878,6 +1763,150 @@ export function ConsultationForm({
                         <AnamnesisViewToggle mode={anamnesisViewMode} onChange={setAnamnesisViewMode} />
                       ) : undefined}
                     />
+                    <AnamnesisRecorder
+                      key={currentPatient.id}
+                      patientId={currentPatient.id}
+                      reason={reason}
+                      onHypothesesStart={() => {
+                        setHypothesesLoading(true)
+                        setHypothesesError(null)
+                      }}
+                      onHypothesesReady={(payload) => {
+                        setHypothesesLoading(false)
+                        if (payload) {
+                          setHypotheses(payload as unknown as HypothesesPayload)
+                          setHypothesesState(undefined)
+                          hypothesesResultsRef.current = {}
+                          // Sauvegarde immédiate — les hypothèses doivent survivre à une
+                          // mise en veille qui surviendrait avant l'intervalle de 30s.
+                          setTimeout(saveDraftNow, 0)
+                        }
+                      }}
+                      onApply={(data) => {
+                        if (data.reason) setValue('reason', data.reason, { shouldDirty: true })
+                        if (data.sections && data.sections.length > 0) {
+                          setAnamnesisCardSections(data.sections)
+                          setAnamnesisCardReason(data.reason)
+                          // Une nouvelle synthèse ne défait pas les corrections du praticien.
+                          const before = parseAnamnesisSummary(anamnesisSummaryTextRef.current).highlights
+                          const after = parseAnamnesisSummary(data.summary)
+                          const merged = keepManualEdits(before, after.highlights)
+                          setAnamnesisSummaryText(merged ? encodeAnamnesisSummary(after.sentence, merged) ?? null : data.summary ?? null)
+                          // Texte dérivé des cartes (source unique) pour lettres/exports/recherche.
+                          setValue('anamnesis', sectionsToMarkdown(data.sections), { shouldDirty: true })
+                        } else if (data.anamnesis) {
+                          // Repli : ancien format / échec de structuration.
+                          setValue('anamnesis', data.anamnesis, { shouldDirty: true })
+                        }
+                        // Sauvegarde immédiate — sans attendre le debounce de 3s
+                        // car l'utilisateur peut mettre l'ordi en veille juste après.
+                        setTimeout(saveDraftNow, 0)
+                      }}
+                      disabled={isLoading}
+                      patientContext={patientClinicalContext}
+                      onPatientFieldsDetected={async (fields) => {
+                        const failedKeys: (keyof typeof fields)[] = []
+                        // Messages d'erreur réels (SQLite/API) pour les faire remonter dans le toast
+                        // et la console DevTools — sinon l'échec reste opaque côté utilisateur.
+                        const errorDetails: string[] = []
+                        // Défense en profondeur : le LLM (ou un brouillon sauvegardé avant
+                        // le correctif) peut fournir un tableau au lieu d'une chaîne, ce qui
+                        // fait planter l'insert SQLite ("Too many parameter values"). On
+                        // aplatit toute valeur en chaîne avant de toucher la base.
+                        const toText = (v: unknown): string =>
+                          Array.isArray(v)
+                            ? v.map((x) => (x == null ? '' : String(x).trim())).filter(Boolean).join(', ')
+                            : v == null ? '' : String(v).trim()
+
+                        // Flat patient fields (replace) — indépendant des antécédents ci-dessous.
+                        const patientUpdates: Pick<Patient, 'profession' | 'sport_activity' | 'primary_physician' | 'pregnancy_due_date'> = {
+                          profession: currentPatient.profession,
+                          sport_activity: currentPatient.sport_activity,
+                          primary_physician: currentPatient.primary_physician,
+                          pregnancy_due_date: currentPatient.pregnancy_due_date,
+                        }
+                        const patientFieldKeys: (keyof typeof fields)[] = ['profession', 'sport_activity', 'primary_physician', 'pregnancy_due_date']
+                        let hasPatientUpdate = false
+                        for (const key of patientFieldKeys) {
+                          if (fields[key] !== undefined) { (patientUpdates as Record<string, unknown>)[key] = toText(fields[key]); hasPatientUpdate = true }
+                        }
+                        if (hasPatientUpdate) {
+                          // db.update() ne *jette* pas : il renvoie { error }. Il faut le lire
+                          // explicitement, sinon une erreur passait totalement inaperçue.
+                          try {
+                            const { error } = await db.from('patients').update(patientUpdates).eq('id', currentPatient.id)
+                            if (error) throw new Error(error.message)
+                            setCurrentPatient((prev) => ({ ...prev, ...patientUpdates }))
+                          } catch (e) {
+                            const msg = e instanceof Error ? e.message : String(e)
+                            console.error('[patient-fields] Échec mise à jour patient:', msg)
+                            errorDetails.push(msg)
+                            failedKeys.push(...patientFieldKeys.filter((key) => fields[key] !== undefined))
+                          }
+                        }
+
+                        // History fields → insert into medical_history_entries.
+                        // Chaque antécédent est traité indépendamment : l'échec de l'un ne doit pas
+                        // empêcher l'injection des suivants (sinon "Valider tout" s'arrête au premier échec).
+                        const historyMap: { field: keyof typeof fields; type: MedicalHistoryType }[] = [
+                          { field: 'surgical_history', type: 'surgical' },
+                          { field: 'trauma_history', type: 'traumatic' },
+                          { field: 'medical_history', type: 'medical' },
+                          { field: 'family_history', type: 'family' },
+                        ]
+                        let historyInserted = false
+                        for (const { field, type } of historyMap) {
+                          const raw = fields[field]
+                          if (raw === undefined) continue
+                          // Une entrée medical_history_entries PAR antécédent détecté :
+                          // le champ peut contenir plusieurs ATCD distincts (tableau).
+                          const items = (Array.isArray(raw) ? raw : [raw])
+                            .map((x) => (x == null ? '' : String(x).trim()))
+                            .filter(Boolean)
+                          if (items.length === 0) continue
+                          let fieldFailed = false
+                          for (const description of items) {
+                            try {
+                              const { error } = await db.from('medical_history_entries').insert({
+                                patient_id: currentPatient.id,
+                                history_type: type,
+                                description,
+                                onset_date: null,
+                                onset_age: null,
+                                onset_duration_value: null,
+                                onset_duration_unit: null,
+                                is_vigilance: false,
+                                note: null,
+                              })
+                              if (error) throw new Error(error.message)
+                              historyInserted = true
+                            } catch (e) {
+                              const msg = e instanceof Error ? e.message : String(e)
+                              console.error(`[patient-fields] Échec insertion antécédent (${type}):`, msg)
+                              errorDetails.push(msg)
+                              fieldFailed = true
+                            }
+                          }
+                          // On ne marque le champ en échec que si au moins une entrée a échoué,
+                          // pour le laisser affiché et permettre de réessayer.
+                          if (fieldFailed) failedKeys.push(field)
+                        }
+                        if (historyInserted) setMedicalHistoryRefreshKey((k) => k + 1)
+
+                        if (failedKeys.length === 0) {
+                          toast({ title: 'Dossier patient mis à jour', variant: 'success' })
+                        } else {
+                          toast({
+                            title: failedKeys.length === Object.keys(fields).length
+                              ? 'Erreur lors de la mise à jour'
+                              : `Dossier mis à jour partiellement (${failedKeys.length} élément(s) en échec)`,
+                            description: errorDetails[0],
+                            variant: 'destructive',
+                          })
+                        }
+                        return failedKeys
+                      }}
+                    />
                     {anamnesisCardSections && anamnesisViewMode === 'summary' ? (
                       <div className="space-y-1.5">
                         <AnamnesisSummary
@@ -1886,6 +1915,7 @@ export function ConsultationForm({
                           sentence={anamnesisSummaryText}
                           disabled={isLoading}
                           onComplete={completeAnamnesis}
+                          onHighlightsChange={updateHighlights}
                         />
                         {!isLoading && (
                           <button
@@ -1933,6 +1963,8 @@ export function ConsultationForm({
                     )}
                   </div>
 
+            </ZoneCard>
+            <ZoneCard accent={ZONE_ACCENTS.hypotheses}>
                   <div id="sec-hypotheses" className="space-y-2.5 scroll-mt-24">
                     <SectionHeading icon={Brain} title="Hypothèses cliniques" tone={SECTION_TONES.hypotheses} />
                     {!hypotheses && (
@@ -1964,10 +1996,10 @@ export function ConsultationForm({
                       />
                     )}
                   </div>
-              </CardContent>
-            </Card>
-            <Card className="min-w-0">
-              <CardContent className="space-y-8 p-6">
+            </ZoneCard>
+            </div>
+            <div className="min-w-0 space-y-5">
+            <ZoneCard accent={ZONE_ACCENTS.examen}>
                   <div id="sec-examen" className="space-y-2.5 scroll-mt-24">
                     <SectionHeading
                       icon={Activity}
@@ -2169,6 +2201,8 @@ export function ConsultationForm({
                     )}
                   </div>
 
+            </ZoneCard>
+            <ZoneCard accent={ZONE_ACCENTS.conseils}>
                   <div id="sec-conseils" className="space-y-2.5 scroll-mt-24">
                     <SectionHeading icon={Lightbulb} title="Conseils donnés" tone={SECTION_TONES.conseils} />
                     <AdviceChips
@@ -2192,8 +2226,8 @@ export function ConsultationForm({
                       <p className="text-sm text-destructive">{errors.advice.message}</p>
                     )}
                   </div>
-              </CardContent>
-            </Card>
+            </ZoneCard>
+            </div>
           </div>
       </div>
 
@@ -2384,6 +2418,8 @@ export function ConsultationForm({
           onOpenRecord={() => setShowRecord(true)}
           onViewConsultation={setViewingConsultation}
           historyRefreshKey={medicalHistoryRefreshKey}
+          metrics={currentHighlights?.metrics ?? []}
+          onMetricsChange={currentHighlights ? (metrics) => updateHighlights({ ...currentHighlights, metrics, metricsEdited: true }) : undefined}
         />
         {formContent}
 

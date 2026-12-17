@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   completePoint,
+  cyclePainZone,
+  keepManualEdits,
   encodeAnamnesisSummary,
   parseAnamnesisSummary,
   pointTopic,
@@ -69,5 +71,49 @@ describe('anamnesis-highlights', () => {
     expect(done.completed).toEqual([{ item: 'Sommeil non abordé', answer: 'réveils nocturnes' }])
     const back = parseAnamnesisSummary(encodeAnamnesisSummary('Phrase.', done))
     expect(back.highlights?.completed).toEqual(done.completed)
+  })
+
+  it('ne garde que les zones connues, la douleur principale l\'emporte', () => {
+    const h = sanitizeHighlights({
+      key_points: [{ label: 'Mécanisme', text: 'Port de charge' }],
+      pain_map: [
+        { zone: 'lombaire_g', kind: 'radiation' },
+        { zone: 'lombaire_g', kind: 'main' },
+        { zone: 'fesse_g', kind: 'radiation' },
+        { zone: 'nuque', kind: 'main' },
+      ],
+      metrics: [{ value: '7/10', label: 'EVA le matin' }, { value: '', label: 'vide' }, 3, { value: 'J+5', label: 'depuis' }, { value: '3e', label: 'épisode' }, { value: 'x', label: 'trop' }],
+    })!
+    expect(h.painMap).toEqual([{ zone: 'lombaire_g', kind: 'main' }, { zone: 'fesse_g', kind: 'radiation' }])
+    expect(h.metrics?.map((m) => m.value)).toEqual(['7/10', 'J+5', '3e'])
+  })
+
+  it('fait tourner une zone : douleur, irradiation, retirée', () => {
+    let map = cyclePainZone([], 'genou_d')
+    expect(map).toEqual([{ zone: 'genou_d', kind: 'main' }])
+    map = cyclePainZone(map, 'genou_d')
+    expect(map).toEqual([{ zone: 'genou_d', kind: 'radiation' }])
+    expect(cyclePainZone(map, 'genou_d')).toEqual([])
+  })
+
+  it('une nouvelle synthèse garde les corrections du praticien', () => {
+    const before = sanitizeHighlights({
+      key_points: [], yellow_flags: [], to_explore: ['Sommeil non abordé'],
+      pain_map: [{ zone: 'cervical', kind: 'main' }], painMapEdited: true,
+      metrics: [{ value: '5/10', label: 'EVA' }],
+      completed: [{ item: 'Sommeil non abordé', answer: 'bon' }],
+    })
+    const after = sanitizeHighlights({
+      key_points: [{ label: 'Évolution', text: 'Mieux' }], to_explore: ['Sommeil non abordé', 'Stress'],
+      pain_map: [{ zone: 'dorsal', kind: 'main' }],
+      metrics: [{ value: '6/10', label: 'EVA' }],
+    })
+    const merged = keepManualEdits(before, after)!
+    expect(merged.painMap).toEqual([{ zone: 'cervical', kind: 'main' }])
+    expect(merged.painMapEdited).toBe(true)
+    expect(merged.metrics).toEqual([{ value: '6/10', label: 'EVA' }])
+    expect(merged.toExplore).toEqual(['Stress'])
+    expect(merged.completed).toEqual([{ item: 'Sommeil non abordé', answer: 'bon' }])
+    expect(merged.keyPoints).toHaveLength(1)
   })
 })

@@ -88,7 +88,7 @@ export function TreatmentDictation({ reason, disabled, onResult }: TreatmentDict
     <div
       className={cn(
         'flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors',
-        state === 'recording' ? 'border-red-200 bg-red-50/60 dark:border-red-900 dark:bg-red-950/20' : 'border-border bg-muted/30',
+        state === 'recording' ? 'border-red-200 bg-red-50/60 dark:border-red-900 dark:bg-red-950/20' : 'border-emerald-100 bg-emerald-50/70 dark:border-emerald-900/50 dark:bg-emerald-950/20',
       )}
     >
       <button
@@ -98,7 +98,7 @@ export function TreatmentDictation({ reason, disabled, onResult }: TreatmentDict
         aria-label={state === 'recording' ? 'Terminer la dictée' : 'Dicter le traitement et les conseils'}
         className={cn(
           'relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white transition-colors disabled:opacity-50',
-          state === 'recording' ? 'bg-red-500 hover:bg-red-600' : 'bg-primary hover:bg-primary/90',
+          state === 'recording' ? 'bg-red-500 hover:bg-red-600' : 'bg-emerald-600 hover:bg-emerald-700',
         )}
       >
         {state === 'recording' && <span className="absolute inset-0 animate-ping rounded-full bg-red-400 opacity-40" />}

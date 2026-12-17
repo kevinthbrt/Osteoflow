@@ -1,8 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { FolderOpen, Pencil, Plus } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Check, FolderOpen, Pencil, Plus, X } from 'lucide-react'
+import type { Metric } from '@/lib/anamnesis-highlights'
 import { calculateAge, cn, getInitials } from '@/lib/utils'
 import { createClient } from '@/lib/db/client'
 import type { Consultation, MedicalHistoryEntry, MedicalHistoryType, Patient } from '@/types/database'
@@ -17,6 +17,10 @@ interface PatientBannerProps {
   onViewConsultation: (consultation: Consultation) => void
   /** Incrémenté quand l'IA ajoute des antécédents : relit la liste. */
   historyRefreshKey?: number
+  /** Chiffres clés de l'anamnèse en cours. */
+  metrics?: Metric[]
+  /** Absent : chiffres en lecture seule (ou pas encore d'anamnèse synthétisée). */
+  onMetricsChange?: (next: Metric[]) => void
 }
 
 const HISTORY_TYPE_LABELS: Record<MedicalHistoryType, string> = {
@@ -51,6 +55,8 @@ export function PatientBanner({
   onOpenRecord,
   onViewConsultation,
   historyRefreshKey,
+  metrics = [],
+  onMetricsChange,
 }: PatientBannerProps) {
   const [entries, setEntries] = useState<MedicalHistoryEntry[]>(medicalHistoryEntries)
   // Modifications faites dans le dossier : la page est rafraîchie, la liste suit.
@@ -80,48 +86,62 @@ export function PatientBanner({
   })
 
   return (
-    <section className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-border bg-card px-4 py-3 sm:px-5">
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
-        {getInitials(patient.first_name, patient.last_name)}
-      </span>
-      <div className="min-w-[12rem] flex-1">
-        <p className="truncate font-semibold leading-tight">{patient.first_name} {patient.last_name}</p>
-        {meta && <p className="line-clamp-2 text-[13px] text-muted-foreground" title={meta}>{meta}</p>}
-      </div>
+    <section className="space-y-3 rounded-2xl bg-[#0f2a4a] px-4 py-4 text-white shadow-sm sm:px-5 dark:bg-slate-900 dark:ring-1 dark:ring-white/10">
+      <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
+        <div className="flex min-w-[16rem] flex-1 items-start gap-3.5">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-sm font-semibold">
+            {getInitials(patient.first_name, patient.last_name)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1">
+              <p className="truncate text-base font-semibold leading-tight">{patient.first_name} {patient.last_name}</p>
+              <button
+                type="button"
+                onClick={onEditPatient}
+                aria-label="Modifier le patient"
+                title="Modifier le patient"
+                className="rounded p-1 text-white/50 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            {meta && <p className="line-clamp-2 text-[13px] text-[#a9bdd6]" title={meta}>{meta}</p>}
+            <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5">
+              {lastConsultation && (
+                <BannerPill onClick={() => onViewConsultation(lastConsultation)} title="Voir la séance précédente">
+                  Dernière séance {shortDate(lastConsultation.date_time)} : {lastConsultation.reason}
+                </BannerPill>
+              )}
+              {patient.pregnancy_due_date && (
+                <BannerPill tone="pink">
+                  Grossesse, terme {new Date(patient.pregnancy_due_date).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}
+                </BannerPill>
+              )}
+              {patient.notes && (
+                <BannerPill tone="warn" title={patient.notes}>
+                  Note : {patient.notes}
+                </BannerPill>
+              )}
+              <button
+                type="button"
+                onClick={onOpenRecord}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-0.5 text-xs font-medium text-[#0f2a4a] transition-colors hover:bg-white/90"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                Dossier
+              </button>
+            </div>
+          </div>
+        </div>
 
-      <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5 overflow-hidden">
-        {lastConsultation && (
-          <BannerPill onClick={() => onViewConsultation(lastConsultation)} title="Voir la séance précédente">
-            Dernière séance {shortDate(lastConsultation.date_time)} : {lastConsultation.reason}
-          </BannerPill>
-        )}
-        {patient.pregnancy_due_date && (
-          <BannerPill tone="pink">
-            Grossesse, terme {new Date(patient.pregnancy_due_date).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}
-          </BannerPill>
-        )}
-        {patient.notes && (
-          <BannerPill tone="warn" title={patient.notes}>
-            Note : {patient.notes}
-          </BannerPill>
-        )}
-      </div>
-
-      <div className="flex shrink-0 items-center gap-1">
-        <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" onClick={onEditPatient} aria-label="Modifier le patient">
-          <Pencil className="h-4 w-4" />
-        </Button>
-        <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5" onClick={onOpenRecord}>
-          <FolderOpen className="h-4 w-4" />
-          Dossier
-        </Button>
+        <BannerMetrics metrics={metrics} onChange={onMetricsChange} />
       </div>
 
       {/* Antécédents : toujours visibles, vigilance en tête. */}
-      <div className="flex w-full flex-wrap items-baseline gap-x-2 gap-y-1.5 border-t border-border pt-2.5 text-[13px]">
-        <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Antécédents</span>
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1.5 border-t border-white/10 pt-3 text-[13px]">
+        <span className="text-xs font-medium uppercase tracking-wider text-[#a9bdd6]">Antécédents</span>
         {sortedEntries.length === 0 ? (
-          <button type="button" onClick={onOpenRecord} className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
+          <button type="button" onClick={onOpenRecord} className="inline-flex items-center gap-1 text-[#a9bdd6] hover:text-white">
             Aucun renseigné <Plus className="h-3 w-3" /> ajouter
           </button>
         ) : (
@@ -132,13 +152,13 @@ export function PatientBanner({
                 key={entry.id}
                 title={entry.note || undefined}
                 className={cn(
-                  'inline-flex items-baseline gap-1.5 rounded-md border px-2 py-0.5',
+                  'inline-flex items-baseline gap-1.5 rounded-full border px-2.5 py-0.5',
                   entry.is_vigilance
-                    ? 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200'
-                    : 'border-border bg-muted/30',
+                    ? 'border-amber-400/45 bg-amber-400/15 text-amber-100'
+                    : 'border-white/15 bg-white/[0.06] text-slate-100',
                 )}
               >
-                <span className={cn('text-[11px]', entry.is_vigilance ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>
+                <span className={cn('text-[11px]', entry.is_vigilance ? 'text-amber-300' : 'text-[#a9bdd6]')}>
                   {HISTORY_TYPE_LABELS[entry.history_type]}
                 </span>
                 <span>{entry.description}{detail ? `, ${detail}` : ''}</span>
@@ -148,6 +168,98 @@ export function PatientBanner({
         )}
       </div>
     </section>
+  )
+}
+
+/**
+ * Chiffres clés tirés de l'anamnèse (EVA, ancienneté…). Un clic pour corriger,
+ * valeur vidée pour retirer. Rien n'est affiché si la dictée n'a rien chiffré.
+ */
+function BannerMetrics({ metrics, onChange }: { metrics: Metric[]; onChange?: (next: Metric[]) => void }) {
+  const [editing, setEditing] = useState<number | null>(null)
+  if (metrics.length === 0 && !onChange) return null
+  const save = (index: number, value: string, label: string) => {
+    const v = value.trim()
+    const next = index >= metrics.length
+      ? (v ? [...metrics, { value: v, label: label.trim() }] : metrics)
+      : v
+        ? metrics.map((m, i) => (i === index ? { value: v, label: label.trim() } : m))
+        : metrics.filter((_, i) => i !== index)
+    setEditing(null)
+    if (next !== metrics) onChange?.(next.slice(0, 3))
+  }
+
+  return (
+    <div className="flex flex-wrap items-stretch gap-2">
+      {metrics.map((m, i) =>
+        editing === i ? (
+          <MetricEditor key={i} initial={m} onSave={(v, l) => save(i, v, l)} onCancel={() => setEditing(null)} />
+        ) : (
+          <button
+            key={i}
+            type="button"
+            disabled={!onChange}
+            onClick={() => setEditing(i)}
+            title={onChange ? 'Corriger ce chiffre' : undefined}
+            className="min-w-[6.5rem] rounded-xl bg-white/[0.08] px-3.5 py-2 text-left transition-colors enabled:hover:bg-white/[0.13]"
+          >
+            <div className="text-[22px] font-semibold leading-tight tracking-tight">{m.value}</div>
+            <div className="text-[11.5px] leading-tight text-[#a9bdd6]">{m.label}</div>
+          </button>
+        ),
+      )}
+      {onChange && metrics.length < 3 && (
+        editing === metrics.length ? (
+          <MetricEditor initial={{ value: '', label: '' }} onSave={(v, l) => save(metrics.length, v, l)} onCancel={() => setEditing(null)} />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setEditing(metrics.length)}
+            title="Ajouter un chiffre clé (EVA, ancienneté…)"
+            className={cn(
+              'flex items-center justify-center rounded-xl border border-dashed border-white/20 text-[#a9bdd6] transition-colors hover:border-white/40 hover:text-white',
+              metrics.length === 0 ? 'gap-1.5 px-3 py-2 text-xs' : 'w-9',
+            )}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {metrics.length === 0 && 'Chiffre clé'}
+          </button>
+        )
+      )}
+    </div>
+  )
+}
+
+function MetricEditor({
+  initial,
+  onSave,
+  onCancel,
+}: {
+  initial: Metric
+  onSave: (value: string, label: string) => void
+  onCancel: () => void
+}) {
+  const [value, setValue] = useState(initial.value)
+  const [label, setLabel] = useState(initial.label)
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      e.stopPropagation()
+      onSave(value, label)
+    } else if (e.key === 'Escape') {
+      onCancel()
+    }
+  }
+  const field = 'w-full rounded-md bg-white/10 px-2 py-1 text-white outline-none placeholder:text-white/40 focus:bg-white/15'
+  return (
+    <div className="flex w-[8.5rem] flex-col gap-1 rounded-xl bg-white/[0.08] p-2">
+      <input autoFocus value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={onKeyDown} maxLength={12} placeholder="7/10" className={cn(field, 'text-base font-semibold')} />
+      <input value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={onKeyDown} maxLength={40} placeholder="EVA le matin" className={cn(field, 'text-xs')} />
+      <div className="flex justify-end gap-1">
+        <button type="button" onClick={onCancel} aria-label="Annuler" className="rounded p-1 text-white/60 hover:bg-white/10 hover:text-white"><X className="h-3.5 w-3.5" /></button>
+        <button type="button" onClick={() => onSave(value, label)} aria-label="Enregistrer" className="rounded p-1 text-white hover:bg-white/10"><Check className="h-3.5 w-3.5" /></button>
+      </div>
+    </div>
   )
 }
 
@@ -163,11 +275,11 @@ function BannerPill({
   onClick?: () => void
 }) {
   const className = cn(
-    'inline-flex min-w-0 max-w-[min(22rem,100%)] items-center rounded-full border px-2.5 py-0.5 text-xs',
-    tone === 'neutral' && 'border-border bg-muted/40 text-muted-foreground',
-    tone === 'warn' && 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300',
-    tone === 'pink' && 'border-pink-200 bg-pink-50 text-pink-700 dark:border-pink-900 dark:bg-pink-950/30 dark:text-pink-300',
-    onClick && 'transition-colors hover:border-primary/40 hover:text-foreground',
+    'inline-flex min-w-0 max-w-[min(24rem,100%)] items-center rounded-full border px-2.5 py-0.5 text-xs',
+    tone === 'neutral' && 'border-white/15 bg-white/[0.08] text-slate-100',
+    tone === 'warn' && 'border-amber-400/45 bg-amber-400/15 text-amber-100',
+    tone === 'pink' && 'border-pink-400/45 bg-pink-400/15 text-pink-100',
+    onClick && 'transition-colors hover:border-white/40 hover:bg-white/[0.12]',
   )
   const content = <span className="truncate">{children}</span>
   return onClick ? (
