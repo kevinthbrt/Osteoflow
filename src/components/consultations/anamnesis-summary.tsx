@@ -3,14 +3,15 @@
 import { useEffect, useMemo } from 'react'
 import { AlertTriangle, CircleHelp, LayoutGrid, ListChecks, MessageSquareQuote, ShieldCheck } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { buildAnamnesisSummary } from '@/lib/anamnesis-summary'
+import { buildAnamnesisSummary, type AnamnesisSummary as AnamnesisSummaryData } from '@/lib/anamnesis-summary'
+import { parseAnamnesisSummary, type AnamnesisHighlights } from '@/lib/anamnesis-highlights'
 import type { AnamnesisSection } from '@/components/consultations/anamnesis-recorder'
 import { useAnamnesisSummaryDiscovered, type AnamnesisViewMode } from '@/hooks/use-anamnesis-view-mode'
 
 interface AnamnesisSummaryProps {
   reason?: string
   sections: AnamnesisSection[]
-  /** Phrase de synthèse produite par l'IA avec les cartes (absente sur les anciennes consultations). */
+  /** Valeur stockée de la synthèse IA : phrase seule (ancien format) ou phrase et points clés (JSON). */
   sentence?: string | null
 }
 
@@ -18,11 +19,111 @@ interface AnamnesisSummaryProps {
  * Synthèse de l'anamnèse pour une relecture rapide : drapeaux rouges en tête,
  * faits saillants, puis chaque rubrique condensée sur une ligne. Lecture seule.
  */
+/**
+ * Synthèse de l'anamnèse, lecture seule. Avec les points clés de l'IA : la phrase,
+ * l'état des drapeaux, 3 à 6 faits qui comptent et les oublis importants. Sans
+ * eux (consultations plus anciennes) : toutes les rubriques condensées.
+ */
 export function AnamnesisSummary({ reason, sections, sentence }: AnamnesisSummaryProps) {
   const summary = useMemo(() => buildAnamnesisSummary(sections, reason), [sections, reason])
-  const { redFlags, redFlagHints, keyFacts, groups, notAddressed } = summary
+  const parsed = useMemo(() => parseAnamnesisSummary(sentence), [sentence])
+  if (!parsed.highlights) return <LegacySummary summary={summary} phrase={parsed.sentence} />
+  return <HighlightsSummary summary={summary} phrase={parsed.sentence} highlights={parsed.highlights} />
+}
 
-  const phrase = sentence?.trim()
+function HighlightsSummary({
+  summary,
+  phrase,
+  highlights,
+}: {
+  summary: AnamnesisSummaryData
+  phrase: string | null
+  highlights: AnamnesisHighlights
+}) {
+  const { redFlags, redFlagHints } = summary
+  const { keyPoints, yellowFlags, toExplore } = highlights
+  const text = phrase?.replace(/^«\s*|\s*»$/g, '') || summary.reason
+
+  return (
+    <div className="space-y-4 text-sm">
+      {text && <p className="text-[15px] font-medium leading-snug text-foreground">{text}</p>}
+
+      <div className="flex flex-wrap gap-1.5">
+        {redFlags.status === 'clear' && (
+          <Pill tone="ok" icon={ShieldCheck}>Aucun drapeau rouge relevé</Pill>
+        )}
+        {redFlags.status === 'unscreened' && (
+          <Pill tone="warn" icon={CircleHelp}>Drapeaux rouges non dépistés</Pill>
+        )}
+        {yellowFlags.length > 0 && (
+          <Pill tone="warn">Drapeau jaune : {yellowFlags.join(', ')}</Pill>
+        )}
+      </div>
+
+      {redFlags.status === 'present' && (
+        <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 dark:border-red-800 dark:bg-red-950/30">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-red-700 dark:text-red-300">
+            <AlertTriangle className="h-3.5 w-3.5" />
+            {redFlags.items.length > 1 ? `${redFlags.items.length} drapeaux rouges` : 'Drapeau rouge'}
+          </div>
+          <ul className="mt-1 space-y-0.5">
+            {redFlags.items.map((item, i) => (
+              <li key={i} className="font-medium text-red-900 dark:text-red-100">{item}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {keyPoints.length > 0 && (
+        <dl className="divide-y divide-border border-y border-border">
+          {keyPoints.map((kp, i) => (
+            <div key={i} className="grid grid-cols-[7rem_1fr] gap-3 py-2">
+              <dt className="pt-px text-xs text-muted-foreground">{kp.label}</dt>
+              <dd className="min-w-0 break-words leading-snug">{kp.text}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {(toExplore.length > 0 || redFlagHints.length > 0) && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 dark:border-amber-900 dark:bg-amber-950/30">
+          <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">À compléter avant l'examen</div>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[13px] text-amber-950 dark:text-amber-100">
+            {toExplore.map((item, i) => <li key={`e${i}`}>{item}</li>)}
+            {redFlagHints.map((item, i) => <li key={`h${i}`}>À vérifier : {item}</li>)}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Pill({
+  tone,
+  icon: Icon,
+  children,
+}: {
+  tone: 'ok' | 'warn'
+  icon?: typeof ShieldCheck
+  children: React.ReactNode
+}) {
+  return (
+    <span
+      className={cn(
+        'inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium',
+        tone === 'ok'
+          ? 'border-green-200 bg-green-50 text-green-700 dark:border-green-900 dark:bg-green-950/30 dark:text-green-300'
+          : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300',
+      )}
+    >
+      {Icon && <Icon className="h-3 w-3 shrink-0" />}
+      <span className="break-words">{children}</span>
+    </span>
+  )
+}
+
+function LegacySummary({ summary, phrase }: { summary: AnamnesisSummaryData; phrase: string | null }) {
+  const { redFlags, redFlagHints, keyFacts, groups, notAddressed } = summary
 
   return (
     <div className="space-y-2.5 text-sm">

@@ -62,6 +62,7 @@ import { FilePreviewDialog, isPreviewableImage, openPendingFile } from '@/compon
 import { AttachmentRenameButton } from '@/components/consultations/attachment-name-editor'
 import { useEntitlements } from '@/hooks/use-entitlements'
 import { SessionControls, type DraftStatus } from '@/components/consultations/session-bar'
+import { PatientBanner } from '@/components/consultations/patient-banner'
 import { AtMentionDropdown } from '@/components/consultations/at-mention-dropdown'
 import {
   POST_SESSION_ADVICE_OPTIONS,
@@ -110,8 +111,8 @@ function SectionHeading({
 }) {
   return (
     <div className="flex min-h-8 items-center justify-between gap-2">
-      <h3 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
-        <Icon className="h-4 w-4 text-muted-foreground" />
+      <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <Icon className="h-3.5 w-3.5" />
         {title}
       </h3>
       {action}
@@ -176,6 +177,7 @@ export function ConsultationForm({
   const [showPrescriptionsList, setShowPrescriptionsList] = useState(false)
   const [prescriptionsRefreshKey, setPrescriptionsRefreshKey] = useState(0)
   const [showTestsSuggestions, setShowTestsSuggestions] = useState(false)
+  const [showRecord, setShowRecord] = useState(false)
   const [showOrthoTestsPicker, setShowOrthoTestsPicker] = useState(false)
   const [showFinalizeModal, setShowFinalizeModal] = useState(false)
   // "Finaliser la consultation" wizard (create mode only) — one deliberate
@@ -1651,8 +1653,8 @@ export function ConsultationForm({
   const formContent = (
     <form onSubmit={handleSubmit(onSubmit)} onKeyDown={handleKeyDown} className="space-y-6">
       <div className="space-y-6">
-          <Card id="sec-infos" className="scroll-mt-24">
-            <div className="flex flex-wrap items-center gap-3 border-b border-border px-6 pb-4 pt-5">
+          <div id="sec-infos" className="scroll-mt-24">
+            <div className="flex flex-wrap items-center gap-3 pb-2">
               <div className="min-w-0 flex-1 basis-72">
                 <Label htmlFor="reason" className="sr-only">Motif de consultation</Label>
                 <input
@@ -1661,7 +1663,7 @@ export function ConsultationForm({
                   disabled={isLoading}
                   autoComplete="off"
                   placeholder="Motif de la consultation"
-                  className="w-full bg-transparent text-xl font-semibold tracking-tight outline-none placeholder:font-medium placeholder:text-muted-foreground/70 focus-visible:ring-0 focus-visible:ring-offset-0"
+                  className="w-full bg-transparent text-2xl font-semibold tracking-tight outline-none placeholder:font-medium placeholder:text-muted-foreground/70 focus-visible:ring-0 focus-visible:ring-offset-0"
                 />
                 {errors.reason && (
                   <p className="mt-1 text-sm text-destructive">{errors.reason.message}</p>
@@ -1682,7 +1684,7 @@ export function ConsultationForm({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1 border-b border-border px-4 py-1.5">
+            <div className="-ml-2.5 flex flex-wrap items-center gap-1">
               <Button type="button" variant="ghost" size="sm" className="gap-1.5 text-muted-foreground hover:text-foreground" onClick={() => setShowTopography(true)}>
                 <MapPin className="h-4 w-4" />
                 Topographie
@@ -1696,428 +1698,434 @@ export function ConsultationForm({
                 Exercices par IA
               </Button>
             </div>
+          </div>
 
-            <CardContent className="space-y-8 p-6">
-              <AnamnesisRecorder
-                key={currentPatient.id}
-                patientId={currentPatient.id}
-                reason={reason}
-                onHypothesesStart={() => {
-                  setHypothesesLoading(true)
-                  setHypothesesError(null)
-                }}
-                onHypothesesReady={(payload) => {
-                  setHypothesesLoading(false)
-                  if (payload) {
-                    setHypotheses(payload as unknown as HypothesesPayload)
-                    setHypothesesState(undefined)
-                    hypothesesResultsRef.current = {}
-                    // Sauvegarde immédiate — les hypothèses doivent survivre à une
-                    // mise en veille qui surviendrait avant l'intervalle de 30s.
-                    setTimeout(saveDraftNow, 0)
-                  }
-                }}
-                onApply={(data) => {
-                  if (data.reason) setValue('reason', data.reason, { shouldDirty: true })
-                  if (data.sections && data.sections.length > 0) {
-                    setAnamnesisCardSections(data.sections)
-                    setAnamnesisCardReason(data.reason)
-                    setAnamnesisSummaryText(data.summary ?? null)
-                    // Texte dérivé des cartes (source unique) pour lettres/exports/recherche.
-                    setValue('anamnesis', sectionsToMarkdown(data.sections), { shouldDirty: true })
-                  } else if (data.anamnesis) {
-                    // Repli : ancien format / échec de structuration.
-                    setValue('anamnesis', data.anamnesis, { shouldDirty: true })
-                  }
-                  // Sauvegarde immédiate — sans attendre le debounce de 3s
-                  // car l'utilisateur peut mettre l'ordi en veille juste après.
-                  setTimeout(saveDraftNow, 0)
-                }}
-                disabled={isLoading}
-                patientContext={patientClinicalContext}
-                onPatientFieldsDetected={async (fields) => {
-                  const failedKeys: (keyof typeof fields)[] = []
-                  // Messages d'erreur réels (SQLite/API) pour les faire remonter dans le toast
-                  // et la console DevTools — sinon l'échec reste opaque côté utilisateur.
-                  const errorDetails: string[] = []
-                  // Défense en profondeur : le LLM (ou un brouillon sauvegardé avant
-                  // le correctif) peut fournir un tableau au lieu d'une chaîne, ce qui
-                  // fait planter l'insert SQLite ("Too many parameter values"). On
-                  // aplatit toute valeur en chaîne avant de toucher la base.
-                  const toText = (v: unknown): string =>
-                    Array.isArray(v)
-                      ? v.map((x) => (x == null ? '' : String(x).trim())).filter(Boolean).join(', ')
-                      : v == null ? '' : String(v).trim()
-
-                  // Flat patient fields (replace) — indépendant des antécédents ci-dessous.
-                  const patientUpdates: Pick<Patient, 'profession' | 'sport_activity' | 'primary_physician' | 'pregnancy_due_date'> = {
-                    profession: currentPatient.profession,
-                    sport_activity: currentPatient.sport_activity,
-                    primary_physician: currentPatient.primary_physician,
-                    pregnancy_due_date: currentPatient.pregnancy_due_date,
-                  }
-                  const patientFieldKeys: (keyof typeof fields)[] = ['profession', 'sport_activity', 'primary_physician', 'pregnancy_due_date']
-                  let hasPatientUpdate = false
-                  for (const key of patientFieldKeys) {
-                    if (fields[key] !== undefined) { (patientUpdates as Record<string, unknown>)[key] = toText(fields[key]); hasPatientUpdate = true }
-                  }
-                  if (hasPatientUpdate) {
-                    // db.update() ne *jette* pas : il renvoie { error }. Il faut le lire
-                    // explicitement, sinon une erreur passait totalement inaperçue.
-                    try {
-                      const { error } = await db.from('patients').update(patientUpdates).eq('id', currentPatient.id)
-                      if (error) throw new Error(error.message)
-                      setCurrentPatient((prev) => ({ ...prev, ...patientUpdates }))
-                    } catch (e) {
-                      const msg = e instanceof Error ? e.message : String(e)
-                      console.error('[patient-fields] Échec mise à jour patient:', msg)
-                      errorDetails.push(msg)
-                      failedKeys.push(...patientFieldKeys.filter((key) => fields[key] !== undefined))
-                    }
-                  }
-
-                  // History fields → insert into medical_history_entries.
-                  // Chaque antécédent est traité indépendamment : l'échec de l'un ne doit pas
-                  // empêcher l'injection des suivants (sinon "Valider tout" s'arrête au premier échec).
-                  const historyMap: { field: keyof typeof fields; type: MedicalHistoryType }[] = [
-                    { field: 'surgical_history', type: 'surgical' },
-                    { field: 'trauma_history', type: 'traumatic' },
-                    { field: 'medical_history', type: 'medical' },
-                    { field: 'family_history', type: 'family' },
-                  ]
-                  let historyInserted = false
-                  for (const { field, type } of historyMap) {
-                    const raw = fields[field]
-                    if (raw === undefined) continue
-                    // Une entrée medical_history_entries PAR antécédent détecté :
-                    // le champ peut contenir plusieurs ATCD distincts (tableau).
-                    const items = (Array.isArray(raw) ? raw : [raw])
-                      .map((x) => (x == null ? '' : String(x).trim()))
-                      .filter(Boolean)
-                    if (items.length === 0) continue
-                    let fieldFailed = false
-                    for (const description of items) {
-                      try {
-                        const { error } = await db.from('medical_history_entries').insert({
-                          patient_id: currentPatient.id,
-                          history_type: type,
-                          description,
-                          onset_date: null,
-                          onset_age: null,
-                          onset_duration_value: null,
-                          onset_duration_unit: null,
-                          is_vigilance: false,
-                          note: null,
-                        })
-                        if (error) throw new Error(error.message)
-                        historyInserted = true
-                      } catch (e) {
-                        const msg = e instanceof Error ? e.message : String(e)
-                        console.error(`[patient-fields] Échec insertion antécédent (${type}):`, msg)
-                        errorDetails.push(msg)
-                        fieldFailed = true
+          <div className="grid items-start gap-5 lg:grid-cols-2">
+            <Card className="min-w-0">
+              <CardContent className="space-y-8 p-6">
+                  <AnamnesisRecorder
+                    key={currentPatient.id}
+                    patientId={currentPatient.id}
+                    reason={reason}
+                    onHypothesesStart={() => {
+                      setHypothesesLoading(true)
+                      setHypothesesError(null)
+                    }}
+                    onHypothesesReady={(payload) => {
+                      setHypothesesLoading(false)
+                      if (payload) {
+                        setHypotheses(payload as unknown as HypothesesPayload)
+                        setHypothesesState(undefined)
+                        hypothesesResultsRef.current = {}
+                        // Sauvegarde immédiate — les hypothèses doivent survivre à une
+                        // mise en veille qui surviendrait avant l'intervalle de 30s.
+                        setTimeout(saveDraftNow, 0)
                       }
-                    }
-                    // On ne marque le champ en échec que si au moins une entrée a échoué,
-                    // pour le laisser affiché et permettre de réessayer.
-                    if (fieldFailed) failedKeys.push(field)
-                  }
-                  if (historyInserted) setMedicalHistoryRefreshKey((k) => k + 1)
+                    }}
+                    onApply={(data) => {
+                      if (data.reason) setValue('reason', data.reason, { shouldDirty: true })
+                      if (data.sections && data.sections.length > 0) {
+                        setAnamnesisCardSections(data.sections)
+                        setAnamnesisCardReason(data.reason)
+                        setAnamnesisSummaryText(data.summary ?? null)
+                        // Texte dérivé des cartes (source unique) pour lettres/exports/recherche.
+                        setValue('anamnesis', sectionsToMarkdown(data.sections), { shouldDirty: true })
+                      } else if (data.anamnesis) {
+                        // Repli : ancien format / échec de structuration.
+                        setValue('anamnesis', data.anamnesis, { shouldDirty: true })
+                      }
+                      // Sauvegarde immédiate — sans attendre le debounce de 3s
+                      // car l'utilisateur peut mettre l'ordi en veille juste après.
+                      setTimeout(saveDraftNow, 0)
+                    }}
+                    disabled={isLoading}
+                    patientContext={patientClinicalContext}
+                    onPatientFieldsDetected={async (fields) => {
+                      const failedKeys: (keyof typeof fields)[] = []
+                      // Messages d'erreur réels (SQLite/API) pour les faire remonter dans le toast
+                      // et la console DevTools — sinon l'échec reste opaque côté utilisateur.
+                      const errorDetails: string[] = []
+                      // Défense en profondeur : le LLM (ou un brouillon sauvegardé avant
+                      // le correctif) peut fournir un tableau au lieu d'une chaîne, ce qui
+                      // fait planter l'insert SQLite ("Too many parameter values"). On
+                      // aplatit toute valeur en chaîne avant de toucher la base.
+                      const toText = (v: unknown): string =>
+                        Array.isArray(v)
+                          ? v.map((x) => (x == null ? '' : String(x).trim())).filter(Boolean).join(', ')
+                          : v == null ? '' : String(v).trim()
 
-                  if (failedKeys.length === 0) {
-                    toast({ title: 'Dossier patient mis à jour', variant: 'success' })
-                  } else {
-                    toast({
-                      title: failedKeys.length === Object.keys(fields).length
-                        ? 'Erreur lors de la mise à jour'
-                        : `Dossier mis à jour partiellement (${failedKeys.length} élément(s) en échec)`,
-                      description: errorDetails[0],
-                      variant: 'destructive',
-                    })
-                  }
-                  return failedKeys
-                }}
-              />
-              <div id="sec-anamnese" className="space-y-2.5 scroll-mt-24">
-                <SectionHeading
-                  icon={FileText}
-                  title="Anamnèse"
-                  tone={SECTION_TONES.anamnese}
-                  action={anamnesisCardSections ? (
-                    <AnamnesisViewToggle mode={anamnesisViewMode} onChange={setAnamnesisViewMode} />
-                  ) : undefined}
-                />
-                {anamnesisCardSections && anamnesisViewMode === 'summary' ? (
-                  <div className="space-y-1.5">
-                    <AnamnesisSummary reason={anamnesisCardReason} sections={anamnesisCardSections} sentence={anamnesisSummaryText} />
-                    {!isLoading && (
-                      <button
-                        type="button"
-                        onClick={() => setAnamnesisViewMode('detailed')}
-                        className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                      >
-                        Corriger dans la vue détaillée
-                      </button>
+                      // Flat patient fields (replace) — indépendant des antécédents ci-dessous.
+                      const patientUpdates: Pick<Patient, 'profession' | 'sport_activity' | 'primary_physician' | 'pregnancy_due_date'> = {
+                        profession: currentPatient.profession,
+                        sport_activity: currentPatient.sport_activity,
+                        primary_physician: currentPatient.primary_physician,
+                        pregnancy_due_date: currentPatient.pregnancy_due_date,
+                      }
+                      const patientFieldKeys: (keyof typeof fields)[] = ['profession', 'sport_activity', 'primary_physician', 'pregnancy_due_date']
+                      let hasPatientUpdate = false
+                      for (const key of patientFieldKeys) {
+                        if (fields[key] !== undefined) { (patientUpdates as Record<string, unknown>)[key] = toText(fields[key]); hasPatientUpdate = true }
+                      }
+                      if (hasPatientUpdate) {
+                        // db.update() ne *jette* pas : il renvoie { error }. Il faut le lire
+                        // explicitement, sinon une erreur passait totalement inaperçue.
+                        try {
+                          const { error } = await db.from('patients').update(patientUpdates).eq('id', currentPatient.id)
+                          if (error) throw new Error(error.message)
+                          setCurrentPatient((prev) => ({ ...prev, ...patientUpdates }))
+                        } catch (e) {
+                          const msg = e instanceof Error ? e.message : String(e)
+                          console.error('[patient-fields] Échec mise à jour patient:', msg)
+                          errorDetails.push(msg)
+                          failedKeys.push(...patientFieldKeys.filter((key) => fields[key] !== undefined))
+                        }
+                      }
+
+                      // History fields → insert into medical_history_entries.
+                      // Chaque antécédent est traité indépendamment : l'échec de l'un ne doit pas
+                      // empêcher l'injection des suivants (sinon "Valider tout" s'arrête au premier échec).
+                      const historyMap: { field: keyof typeof fields; type: MedicalHistoryType }[] = [
+                        { field: 'surgical_history', type: 'surgical' },
+                        { field: 'trauma_history', type: 'traumatic' },
+                        { field: 'medical_history', type: 'medical' },
+                        { field: 'family_history', type: 'family' },
+                      ]
+                      let historyInserted = false
+                      for (const { field, type } of historyMap) {
+                        const raw = fields[field]
+                        if (raw === undefined) continue
+                        // Une entrée medical_history_entries PAR antécédent détecté :
+                        // le champ peut contenir plusieurs ATCD distincts (tableau).
+                        const items = (Array.isArray(raw) ? raw : [raw])
+                          .map((x) => (x == null ? '' : String(x).trim()))
+                          .filter(Boolean)
+                        if (items.length === 0) continue
+                        let fieldFailed = false
+                        for (const description of items) {
+                          try {
+                            const { error } = await db.from('medical_history_entries').insert({
+                              patient_id: currentPatient.id,
+                              history_type: type,
+                              description,
+                              onset_date: null,
+                              onset_age: null,
+                              onset_duration_value: null,
+                              onset_duration_unit: null,
+                              is_vigilance: false,
+                              note: null,
+                            })
+                            if (error) throw new Error(error.message)
+                            historyInserted = true
+                          } catch (e) {
+                            const msg = e instanceof Error ? e.message : String(e)
+                            console.error(`[patient-fields] Échec insertion antécédent (${type}):`, msg)
+                            errorDetails.push(msg)
+                            fieldFailed = true
+                          }
+                        }
+                        // On ne marque le champ en échec que si au moins une entrée a échoué,
+                        // pour le laisser affiché et permettre de réessayer.
+                        if (fieldFailed) failedKeys.push(field)
+                      }
+                      if (historyInserted) setMedicalHistoryRefreshKey((k) => k + 1)
+
+                      if (failedKeys.length === 0) {
+                        toast({ title: 'Dossier patient mis à jour', variant: 'success' })
+                      } else {
+                        toast({
+                          title: failedKeys.length === Object.keys(fields).length
+                            ? 'Erreur lors de la mise à jour'
+                            : `Dossier mis à jour partiellement (${failedKeys.length} élément(s) en échec)`,
+                          description: errorDetails[0],
+                          variant: 'destructive',
+                        })
+                      }
+                      return failedKeys
+                    }}
+                  />
+                  <div id="sec-anamnese" className="space-y-2.5 scroll-mt-24">
+                    <SectionHeading
+                      icon={FileText}
+                      title="Anamnèse"
+                      tone={SECTION_TONES.anamnese}
+                      action={anamnesisCardSections ? (
+                        <AnamnesisViewToggle mode={anamnesisViewMode} onChange={setAnamnesisViewMode} />
+                      ) : undefined}
+                    />
+                    {anamnesisCardSections && anamnesisViewMode === 'summary' ? (
+                      <div className="space-y-1.5">
+                        <AnamnesisSummary reason={anamnesisCardReason} sections={anamnesisCardSections} sentence={anamnesisSummaryText} />
+                        {!isLoading && (
+                          <button
+                            type="button"
+                            onClick={() => setAnamnesisViewMode('detailed')}
+                            className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                          >
+                            Corriger dans la vue détaillée
+                          </button>
+                        )}
+                      </div>
+                    ) : anamnesisCardSections ? (
+                      <AnamnesisCards
+                        reason={anamnesisCardReason}
+                        sections={anamnesisCardSections}
+                        disabled={isLoading}
+                        onChange={(next) => {
+                          setAnamnesisCardSections(next)
+                          setValue('anamnesis', sectionsToMarkdown(next), { shouldDirty: true })
+                        }}
+                        onReasonChange={(r) => {
+                          setAnamnesisCardReason(r)
+                          setValue('reason', r, { shouldDirty: true })
+                        }}
+                        onEdit={() => {
+                          // Filet de sécurité : repasse en texte libre en partant du
+                          // contenu actuel des cartes.
+                          setValue('anamnesis', sectionsToMarkdown(anamnesisCardSections), { shouldDirty: true })
+                          setAnamnesisCardSections(null)
+                        }}
+                      />
+                    ) : (
+                      <MarkdownField
+                        id="anamnesis"
+                        value={anamnesis || ''}
+                        onChange={(val) => setValue('anamnesis', val, { shouldDirty: true })}
+                        disabled={isLoading}
+                        placeholder="Histoire de la maladie, circonstances d'apparition, évolution..."
+                        rows={4}
+                        className="border-transparent bg-muted/40 transition-[height,background-color] hover:bg-muted/60 focus-visible:border-input focus-visible:bg-card"
+                      />
+                    )}
+                    {errors.anamnesis && (
+                      <p className="text-sm text-destructive">{errors.anamnesis.message}</p>
                     )}
                   </div>
-                ) : anamnesisCardSections ? (
-                  <AnamnesisCards
-                    reason={anamnesisCardReason}
-                    sections={anamnesisCardSections}
-                    disabled={isLoading}
-                    onChange={(next) => {
-                      setAnamnesisCardSections(next)
-                      setValue('anamnesis', sectionsToMarkdown(next), { shouldDirty: true })
-                    }}
-                    onReasonChange={(r) => {
-                      setAnamnesisCardReason(r)
-                      setValue('reason', r, { shouldDirty: true })
-                    }}
-                    onEdit={() => {
-                      // Filet de sécurité : repasse en texte libre en partant du
-                      // contenu actuel des cartes.
-                      setValue('anamnesis', sectionsToMarkdown(anamnesisCardSections), { shouldDirty: true })
-                      setAnamnesisCardSections(null)
-                    }}
-                  />
-                ) : (
-                  <MarkdownField
-                    id="anamnesis"
-                    value={anamnesis || ''}
-                    onChange={(val) => setValue('anamnesis', val, { shouldDirty: true })}
-                    disabled={isLoading}
-                    placeholder="Histoire de la maladie, circonstances d'apparition, évolution..."
-                    rows={4}
-                    className="border-transparent bg-muted/40 transition-[height,background-color] hover:bg-muted/60 focus-visible:border-input focus-visible:bg-card"
-                  />
-                )}
-                {errors.anamnesis && (
-                  <p className="text-sm text-destructive">{errors.anamnesis.message}</p>
-                )}
-              </div>
 
-              <div id="sec-hypotheses" className="space-y-2.5 scroll-mt-24">
-                <SectionHeading icon={Brain} title="Hypothèses cliniques" tone={SECTION_TONES.hypotheses} />
-                {!hypotheses && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={generateHypotheses}
-                    disabled={!anamnesis?.trim() || hypothesesLoading || isLoading}
-                    className="gap-1.5 border-ai/20 bg-ai-soft text-ai hover:bg-ai-soft hover:text-ai hover:border-ai/40"
-                  >
-                    {hypothesesLoading ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Brain className="h-4 w-4" />
-                    )}
-                    Générer les hypothèses
-                  </Button>
-                )}
-                {hypothesesError && (
-                  <p className="text-sm text-destructive">{hypothesesError}</p>
-                )}
-                {hypotheses && (
-                  <HypothesesCard
-                    payload={hypotheses}
-                    initialState={hypothesesState}
-                    onStateChange={handleHypothesesStateChange}
-                    onClose={() => { setHypotheses(null); setHypothesesState(undefined); hypothesesResultsRef.current = {} }}
-                  />
-                )}
-              </div>
-
-              <div id="sec-examen" className="space-y-2.5 scroll-mt-24">
-                <SectionHeading
-                  icon={Activity}
-                  title="Examen clinique et traitement"
-                  tone={SECTION_TONES.examen}
-                  action={
-                    aOsteoUpgrade ? (
+                  <div id="sec-hypotheses" className="space-y-2.5 scroll-mt-24">
+                    <SectionHeading icon={Brain} title="Hypothèses cliniques" tone={SECTION_TONES.hypotheses} />
+                    {!hypotheses && (
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="outline"
                         size="sm"
-                        className="h-8 gap-1.5 text-muted-foreground hover:text-foreground"
-                        onClick={() => setShowOrthoTestsPicker(true)}
+                        onClick={generateHypotheses}
+                        disabled={!anamnesis?.trim() || hypothesesLoading || isLoading}
+                        className="gap-1.5 border-ai/20 bg-ai-soft text-ai hover:bg-ai-soft hover:text-ai hover:border-ai/40"
                       >
-                        <Stethoscope className="h-4 w-4" />
-                        Tests orthos
+                        {hypothesesLoading ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Brain className="h-4 w-4" />
+                        )}
+                        Générer les hypothèses
                       </Button>
-                    ) : null
-                  }
-                />
-                <Textarea
-                  id="examination"
-                  data-autoresize
-                  {...(() => {
-                    const { ref: registerRef, onChange: registerOnChange, ...rest } = register('examination')
-                    return {
-                      ...rest,
-                      ref: (el: HTMLTextAreaElement | null) => {
-                        registerRef(el)
-                        examinationRef.current = el
-                      },
-                      onChange: async (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-                        await registerOnChange(e)
-                        const val = e.target.value
-                        const ecMatch = val.match(/@ec([a-zA-ZÀ-ÿ]*)$/)
-                        if (ecMatch) {
-                          if (orthoTests.length === 0) {
-                            try {
-                              const res = await fetch('/api/ortho-tests')
-                              const json = await res.json()
-                              setOrthoTests(json?.tests || [])
-                            } catch { /* silent */ }
-                          }
-                          setEcMentionRegion(ecMatch[1])
-                          return
-                        }
-                        if (ecMentionRegion !== null) setEcMentionRegion(null)
-                        const techMatch = val.match(/@tech([a-zA-ZÀ-ÿ]*)$/)
-                        if (techMatch) {
-                          if (techItems.length === 0) {
-                            try {
-                              const { createClient: cc } = await import('@/lib/db/client')
-                              const db = cc()
-                              const { data } = await db
-                                .from('custom_clinical_content')
-                                .select('id, name, region, description, use_count')
-                                .eq('content_type', 'technique')
-                                .order('use_count', { ascending: false })
-                              setTechItems(data || [])
-                            } catch { /* silent */ }
-                          }
-                          setTechMentionRegion(techMatch[1])
-                          return
-                        }
-                        if (techMentionRegion !== null) setTechMentionRegion(null)
-                        const testMatch = val.match(/@test([a-zA-ZÀ-ÿ]*)$/)
-                        if (testMatch) {
-                          if (customTestItems.length === 0) {
-                            try {
-                              const { createClient: cc } = await import('@/lib/db/client')
-                              const { data } = await cc()
-                                .from('custom_clinical_content')
-                                .select('id, name, region, description, use_count')
-                                .eq('content_type', 'test')
-                                .order('use_count', { ascending: false })
-                              setCustomTestItems(data || [])
-                            } catch { /* silent */ }
-                          }
-                          setTestMentionRegion(testMatch[1])
-                          return
-                        }
-                        if (testMentionRegion !== null) setTestMentionRegion(null)
-                      },
-                    }
-                  })()}
-                  onInput={autoResize}
-                  disabled={isLoading}
-                  placeholder="Tests effectués, dysfonctions trouvées... (@ec<région> pour tests ortho, @test<région> pour vos tests, @tech<région> pour vos techniques)"
-                  rows={4}
-                  className="min-h-[96px] resize-none overflow-hidden border-transparent bg-muted/40 shadow-none transition-[height,background-color] duration-200 hover:bg-muted/60 focus-visible:border-input focus-visible:bg-card"
-                />
-                {ecMentionRegion !== null && (
-                  <AtMentionDropdown
-                    items={orthoTests}
-                    regionQuery={ecMentionRegion}
-                    anchorRef={examinationRef as React.RefObject<HTMLTextAreaElement>}
-                    showResultPicker={true}
-                    onSelect={(text) => {
-                      const current = watch('examination') || ''
-                      const cleaned = current.replace(/@ec[a-zA-ZÀ-ÿ]*$/, '')
-                      setValue('examination', cleaned ? `${cleaned}\n${text}` : text, { shouldDirty: true })
-                      setEcMentionRegion(null)
-                    }}
-                    onClose={() => {
-                      const current = watch('examination') || ''
-                      setValue('examination', current.replace(/@ec[a-zA-ZÀ-ÿ]*$/, ''), { shouldDirty: true })
-                      setEcMentionRegion(null)
-                    }}
-                  />
-                )}
-                {techMentionRegion !== null && (
-                  <AtMentionDropdown
-                    items={techItems}
-                    regionQuery={techMentionRegion}
-                    anchorRef={examinationRef as React.RefObject<HTMLTextAreaElement>}
-                    showResultPicker={false}
-                    onSelect={(text) => {
-                      const current = watch('examination') || ''
-                      const cleaned = current.replace(/@tech[a-zA-ZÀ-ÿ]*$/, '')
-                      const match = techItems.find(t => t.name === text)
-                      if (match) {
-                        import('@/lib/db/client').then(({ createClient: cc }) => {
-                          // Le client ne part que lorsqu'il est attendu : sans then(), le compteur n'était jamais enregistré.
-                          cc().from('custom_clinical_content').update({ use_count: (match.use_count || 0) + 1 }).eq('id', match.id).then(() => {}, () => {})
-                        })
-                        setTechItems(prev => prev.map(t => t.id === match.id ? { ...t, use_count: (t.use_count || 0) + 1 } : t))
+                    )}
+                    {hypothesesError && (
+                      <p className="text-sm text-destructive">{hypothesesError}</p>
+                    )}
+                    {hypotheses && (
+                      <HypothesesCard
+                        payload={hypotheses}
+                        initialState={hypothesesState}
+                        onStateChange={handleHypothesesStateChange}
+                        onClose={() => { setHypotheses(null); setHypothesesState(undefined); hypothesesResultsRef.current = {} }}
+                      />
+                    )}
+                  </div>
+              </CardContent>
+            </Card>
+            <Card className="min-w-0">
+              <CardContent className="space-y-8 p-6">
+                  <div id="sec-examen" className="space-y-2.5 scroll-mt-24">
+                    <SectionHeading
+                      icon={Activity}
+                      title="Examen clinique et traitement"
+                      tone={SECTION_TONES.examen}
+                      action={
+                        aOsteoUpgrade ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 gap-1.5 text-muted-foreground hover:text-foreground"
+                            onClick={() => setShowOrthoTestsPicker(true)}
+                          >
+                            <Stethoscope className="h-4 w-4" />
+                            Tests orthos
+                          </Button>
+                        ) : null
                       }
-                      setValue('examination', cleaned ? `${cleaned}\n${text}` : text, { shouldDirty: true })
-                      setTechMentionRegion(null)
-                    }}
-                    onClose={() => {
-                      const current = watch('examination') || ''
-                      setValue('examination', current.replace(/@tech[a-zA-ZÀ-ÿ]*$/, ''), { shouldDirty: true })
-                      setTechMentionRegion(null)
-                    }}
-                  />
-                )}
-                {testMentionRegion !== null && (
-                  <AtMentionDropdown
-                    items={customTestItems}
-                    regionQuery={testMentionRegion}
-                    anchorRef={examinationRef as React.RefObject<HTMLTextAreaElement>}
-                    showResultPicker={true}
-                    onSelect={(text) => {
-                      const current = watch('examination') || ''
-                      const cleaned = current.replace(/@test[a-zA-ZÀ-ÿ]*$/, '')
-                      const match = customTestItems.find(t => text === t.name || text.startsWith(`${t.name} : `))
-                      if (match) {
-                        import('@/lib/db/client').then(({ createClient: cc }) => {
-                          cc().from('custom_clinical_content').update({ use_count: (match.use_count || 0) + 1 }).eq('id', match.id).then(() => {}, () => {})
-                        })
-                        setCustomTestItems(prev => prev.map(t => t.id === match.id ? { ...t, use_count: (t.use_count || 0) + 1 } : t))
-                      }
-                      setValue('examination', cleaned ? `${cleaned}\n${text}` : text, { shouldDirty: true })
-                      setTestMentionRegion(null)
-                    }}
-                    onClose={() => {
-                      const current = watch('examination') || ''
-                      setValue('examination', current.replace(/@test[a-zA-ZÀ-ÿ]*$/, ''), { shouldDirty: true })
-                      setTestMentionRegion(null)
-                    }}
-                  />
-                )}
-                {errors.examination && (
-                  <p className="text-sm text-destructive">{errors.examination.message}</p>
-                )}
-              </div>
+                    />
+                    <Textarea
+                      id="examination"
+                      data-autoresize
+                      {...(() => {
+                        const { ref: registerRef, onChange: registerOnChange, ...rest } = register('examination')
+                        return {
+                          ...rest,
+                          ref: (el: HTMLTextAreaElement | null) => {
+                            registerRef(el)
+                            examinationRef.current = el
+                          },
+                          onChange: async (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+                            await registerOnChange(e)
+                            const val = e.target.value
+                            const ecMatch = val.match(/@ec([a-zA-ZÀ-ÿ]*)$/)
+                            if (ecMatch) {
+                              if (orthoTests.length === 0) {
+                                try {
+                                  const res = await fetch('/api/ortho-tests')
+                                  const json = await res.json()
+                                  setOrthoTests(json?.tests || [])
+                                } catch { /* silent */ }
+                              }
+                              setEcMentionRegion(ecMatch[1])
+                              return
+                            }
+                            if (ecMentionRegion !== null) setEcMentionRegion(null)
+                            const techMatch = val.match(/@tech([a-zA-ZÀ-ÿ]*)$/)
+                            if (techMatch) {
+                              if (techItems.length === 0) {
+                                try {
+                                  const { createClient: cc } = await import('@/lib/db/client')
+                                  const db = cc()
+                                  const { data } = await db
+                                    .from('custom_clinical_content')
+                                    .select('id, name, region, description, use_count')
+                                    .eq('content_type', 'technique')
+                                    .order('use_count', { ascending: false })
+                                  setTechItems(data || [])
+                                } catch { /* silent */ }
+                              }
+                              setTechMentionRegion(techMatch[1])
+                              return
+                            }
+                            if (techMentionRegion !== null) setTechMentionRegion(null)
+                            const testMatch = val.match(/@test([a-zA-ZÀ-ÿ]*)$/)
+                            if (testMatch) {
+                              if (customTestItems.length === 0) {
+                                try {
+                                  const { createClient: cc } = await import('@/lib/db/client')
+                                  const { data } = await cc()
+                                    .from('custom_clinical_content')
+                                    .select('id, name, region, description, use_count')
+                                    .eq('content_type', 'test')
+                                    .order('use_count', { ascending: false })
+                                  setCustomTestItems(data || [])
+                                } catch { /* silent */ }
+                              }
+                              setTestMentionRegion(testMatch[1])
+                              return
+                            }
+                            if (testMentionRegion !== null) setTestMentionRegion(null)
+                          },
+                        }
+                      })()}
+                      onInput={autoResize}
+                      disabled={isLoading}
+                      placeholder="Tests effectués, dysfonctions trouvées... (@ec<région> pour tests ortho, @test<région> pour vos tests, @tech<région> pour vos techniques)"
+                      rows={4}
+                      className="min-h-[96px] resize-none overflow-hidden border-transparent bg-muted/40 shadow-none transition-[height,background-color] duration-200 hover:bg-muted/60 focus-visible:border-input focus-visible:bg-card"
+                    />
+                    {ecMentionRegion !== null && (
+                      <AtMentionDropdown
+                        items={orthoTests}
+                        regionQuery={ecMentionRegion}
+                        anchorRef={examinationRef as React.RefObject<HTMLTextAreaElement>}
+                        showResultPicker={true}
+                        onSelect={(text) => {
+                          const current = watch('examination') || ''
+                          const cleaned = current.replace(/@ec[a-zA-ZÀ-ÿ]*$/, '')
+                          setValue('examination', cleaned ? `${cleaned}\n${text}` : text, { shouldDirty: true })
+                          setEcMentionRegion(null)
+                        }}
+                        onClose={() => {
+                          const current = watch('examination') || ''
+                          setValue('examination', current.replace(/@ec[a-zA-ZÀ-ÿ]*$/, ''), { shouldDirty: true })
+                          setEcMentionRegion(null)
+                        }}
+                      />
+                    )}
+                    {techMentionRegion !== null && (
+                      <AtMentionDropdown
+                        items={techItems}
+                        regionQuery={techMentionRegion}
+                        anchorRef={examinationRef as React.RefObject<HTMLTextAreaElement>}
+                        showResultPicker={false}
+                        onSelect={(text) => {
+                          const current = watch('examination') || ''
+                          const cleaned = current.replace(/@tech[a-zA-ZÀ-ÿ]*$/, '')
+                          const match = techItems.find(t => t.name === text)
+                          if (match) {
+                            import('@/lib/db/client').then(({ createClient: cc }) => {
+                              // Le client ne part que lorsqu'il est attendu : sans then(), le compteur n'était jamais enregistré.
+                              cc().from('custom_clinical_content').update({ use_count: (match.use_count || 0) + 1 }).eq('id', match.id).then(() => {}, () => {})
+                            })
+                            setTechItems(prev => prev.map(t => t.id === match.id ? { ...t, use_count: (t.use_count || 0) + 1 } : t))
+                          }
+                          setValue('examination', cleaned ? `${cleaned}\n${text}` : text, { shouldDirty: true })
+                          setTechMentionRegion(null)
+                        }}
+                        onClose={() => {
+                          const current = watch('examination') || ''
+                          setValue('examination', current.replace(/@tech[a-zA-ZÀ-ÿ]*$/, ''), { shouldDirty: true })
+                          setTechMentionRegion(null)
+                        }}
+                      />
+                    )}
+                    {testMentionRegion !== null && (
+                      <AtMentionDropdown
+                        items={customTestItems}
+                        regionQuery={testMentionRegion}
+                        anchorRef={examinationRef as React.RefObject<HTMLTextAreaElement>}
+                        showResultPicker={true}
+                        onSelect={(text) => {
+                          const current = watch('examination') || ''
+                          const cleaned = current.replace(/@test[a-zA-ZÀ-ÿ]*$/, '')
+                          const match = customTestItems.find(t => text === t.name || text.startsWith(`${t.name} : `))
+                          if (match) {
+                            import('@/lib/db/client').then(({ createClient: cc }) => {
+                              cc().from('custom_clinical_content').update({ use_count: (match.use_count || 0) + 1 }).eq('id', match.id).then(() => {}, () => {})
+                            })
+                            setCustomTestItems(prev => prev.map(t => t.id === match.id ? { ...t, use_count: (t.use_count || 0) + 1 } : t))
+                          }
+                          setValue('examination', cleaned ? `${cleaned}\n${text}` : text, { shouldDirty: true })
+                          setTestMentionRegion(null)
+                        }}
+                        onClose={() => {
+                          const current = watch('examination') || ''
+                          setValue('examination', current.replace(/@test[a-zA-ZÀ-ÿ]*$/, ''), { shouldDirty: true })
+                          setTestMentionRegion(null)
+                        }}
+                      />
+                    )}
+                    {errors.examination && (
+                      <p className="text-sm text-destructive">{errors.examination.message}</p>
+                    )}
+                  </div>
 
-              <div id="sec-conseils" className="space-y-2.5 scroll-mt-24">
-                <SectionHeading icon={Lightbulb} title="Conseils donnés" tone={SECTION_TONES.conseils} />
-                <Textarea
-                  id="advice"
-                  data-autoresize
-                  {...register('advice')}
-                  onInput={autoResize}
-                  disabled={isLoading}
-                  placeholder="Exercices, postures, recommandations..."
-                  rows={3}
-                  className="min-h-[96px] resize-none overflow-hidden border-transparent bg-muted/40 shadow-none transition-[height,background-color] duration-200 hover:bg-muted/60 focus-visible:border-input focus-visible:bg-card"
-                />
-                {errors.advice && (
-                  <p className="text-sm text-destructive">{errors.advice.message}</p>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-
+                  <div id="sec-conseils" className="space-y-2.5 scroll-mt-24">
+                    <SectionHeading icon={Lightbulb} title="Conseils donnés" tone={SECTION_TONES.conseils} />
+                    <Textarea
+                      id="advice"
+                      data-autoresize
+                      {...register('advice')}
+                      onInput={autoResize}
+                      disabled={isLoading}
+                      placeholder="Exercices, postures, recommandations..."
+                      rows={3}
+                      className="min-h-[96px] resize-none overflow-hidden border-transparent bg-muted/40 shadow-none transition-[height,background-color] duration-200 hover:bg-muted/60 focus-visible:border-input focus-visible:bg-card"
+                    />
+                    {errors.advice && (
+                      <p className="text-sm text-destructive">{errors.advice.message}</p>
+                    )}
+                  </div>
+              </CardContent>
+            </Card>
+          </div>
       </div>
 
-      <div className="sticky bottom-0 z-10 flex items-center justify-end gap-3 border-t border-border bg-background pt-3 pb-3 -mx-1 px-1">
+      <div className="sticky bottom-0 z-10 -mx-1 flex items-center justify-end gap-3 border-t border-border bg-background/90 px-1 py-3 backdrop-blur">
         <SessionControls
           draftStatus={mode === 'create' ? draftStatus : undefined}
           onSave={handleSaveShortcut}
@@ -2285,207 +2293,226 @@ export function ConsultationForm({
   )
 
   if (medicalHistoryEntries) {
+    const lastConsultation = pastConsultations && pastConsultations.length > 0 ? pastConsultations[0] : null
     return (
-      <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
-        <div className="lg:sticky lg:top-[calc(5rem+var(--app-tabs-h,0px))] self-start space-y-6">
-          <Card className={cn('overflow-hidden', CARD_TINT)}>
-            <div className="flex items-start gap-3 bg-gradient-to-br from-primary/10 via-primary/[0.04] to-transparent p-4">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl gradient-primary text-base font-semibold text-white shadow-sm">
-                {getInitials(currentPatient.first_name, currentPatient.last_name)}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold leading-tight">{currentPatient.last_name} {currentPatient.first_name}</p>
-                <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                  {[
-                    currentPatient.gender ? (currentPatient.gender === 'M' ? 'Homme' : 'Femme') : null,
-                    currentPatient.birth_date ? `${calculateAge(currentPatient.birth_date)} ans` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ') || 'Patient'}
-                </p>
-              </div>
+      <div className="space-y-6">
+        <PatientBanner
+          patient={currentPatient}
+          medicalHistoryEntries={medicalHistoryEntries}
+          lastConsultation={lastConsultation}
+          onEditPatient={() => setShowEditPatient(true)}
+          onOpenRecord={() => setShowRecord(true)}
+          onViewConsultation={setViewingConsultation}
+        />
+        {formContent}
+
+        {/* Dossier patient : panneau latéral, pour garder la consultation dégagée. */}
+        <Dialog open={showRecord} onOpenChange={setShowRecord}>
+          <DialogContent className="left-auto right-0 top-0 h-full max-h-none w-full max-w-md translate-x-0 translate-y-0 gap-0 overflow-y-auto rounded-none border-y-0 border-r-0 p-0 data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:rounded-none">
+            <DialogHeader className="sticky top-0 z-10 border-b border-border bg-background px-5 py-4">
+              <DialogTitle>Dossier patient</DialogTitle>
+              <DialogDescription>Antécédents, pièces jointes, exercices et séances passées</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-6 p-5">
+              <Card className={cn('overflow-hidden', CARD_TINT)}>
+                <div className="flex items-start gap-3 bg-gradient-to-br from-primary/10 via-primary/[0.04] to-transparent p-4">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl gradient-primary text-base font-semibold text-white shadow-sm">
+                    {getInitials(currentPatient.first_name, currentPatient.last_name)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold leading-tight">{currentPatient.last_name} {currentPatient.first_name}</p>
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                      {[
+                        currentPatient.gender ? (currentPatient.gender === 'M' ? 'Homme' : 'Femme') : null,
+                        currentPatient.birth_date ? `${calculateAge(currentPatient.birth_date)} ans` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || 'Patient'}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 shrink-0 text-muted-foreground"
+                    onClick={() => setShowEditPatient(true)}
+                    aria-label="Modifier le patient"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                </div>
+                <CardContent className="space-y-2.5 pt-4 text-sm">
+                  {(currentPatient.pregnancy_due_date || currentPatient.birth_date) && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {currentPatient.pregnancy_due_date && (
+                        <span className="inline-flex items-center rounded-full bg-pink-100 px-2.5 py-0.5 text-xs font-medium text-pink-700 dark:bg-pink-950/50 dark:text-pink-300">
+                          Grossesse · terme {new Date(currentPatient.pregnancy_due_date).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}
+                        </span>
+                      )}
+                      {medicalHistoryEntries.length > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                          {medicalHistoryEntries.length} ATCD
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <dl className="space-y-1.5 text-muted-foreground">
+                    {currentPatient.birth_date && (
+                      <div className="flex items-center gap-2">
+                        <CalendarCheck className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                        <span>{formatDate(currentPatient.birth_date)}</span>
+                      </div>
+                    )}
+                    {currentPatient.profession && (
+                      <div className="flex items-center gap-2">
+                        <Stethoscope className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                        <span className="truncate">{currentPatient.profession}</span>
+                      </div>
+                    )}
+                    {currentPatient.sport_activity && (
+                      <div className="flex items-center gap-2">
+                        <Activity className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                        <span className="truncate">{currentPatient.sport_activity}</span>
+                      </div>
+                    )}
+                    {currentPatient.primary_physician && (
+                      <div className="flex items-center gap-2">
+                        <Stethoscope className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                        <span className="truncate">Médecin traitant : {currentPatient.primary_physician}</span>
+                      </div>
+                    )}
+                    {currentPatient.phone && (
+                      <div className="flex items-center gap-2">
+                        <span className="truncate">{currentPatient.phone}</span>
+                      </div>
+                    )}
+                    {currentPatient.email && (
+                      <div className="flex items-center gap-2">
+                        <span className="truncate">{currentPatient.email}</span>
+                      </div>
+                    )}
+                  </dl>
+                  {currentPatient.notes && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 dark:border-amber-900/50 dark:bg-amber-950/30">
+                      <p className="mb-1 text-xs font-medium text-amber-800 dark:text-amber-300">Notes</p>
+                      <p className="whitespace-pre-wrap text-xs text-amber-900 dark:text-amber-200">{currentPatient.notes}</p>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              <MedicalHistorySectionWrapper
+                patientId={currentPatient.id}
+                initialEntries={medicalHistoryEntries}
+                refreshTrigger={medicalHistoryRefreshKey}
+              />
+
+              {attachmentsCard}
+
               <Button
                 type="button"
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 shrink-0 text-muted-foreground"
-                onClick={() => setShowEditPatient(true)}
-                aria-label="Modifier le patient"
+                variant="outline"
+                className="w-full gap-2 border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100 hover:text-violet-800 dark:border-violet-800/50 dark:bg-violet-950/40 dark:text-violet-300 dark:hover:bg-violet-900/50"
+                onClick={() => setShowPrescriptionsList(true)}
               >
-                <Pencil className="h-4 w-4" />
+                <Dumbbell className="h-4 w-4" />
+                Fiches exercices du patient
               </Button>
+
+              {pastConsultations && pastConsultations.length > 0 && (
+                <Card className={CARD_TINT}>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-lg">Consultations passées</CardTitle>
+                    <p className="text-xs text-muted-foreground">{pastConsultations.length} consultation{pastConsultations.length > 1 ? 's' : ''}</p>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {pastConsultations.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setViewingConsultation(c)}
+                        className="block w-full text-left rounded-lg border p-3 hover:bg-muted/50 transition-colors"
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <p className="text-xs font-medium text-muted-foreground">
+                            {formatDateTime(c.date_time)}
+                          </p>
+                          <Eye className="h-3 w-3 text-muted-foreground" />
+                        </div>
+                        <p className="text-sm font-medium line-clamp-1">{c.reason}</p>
+                        {c.examination && (
+                          <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
+                            {c.examination}
+                          </p>
+                        )}
+                      </button>
+                    ))}
+                  </CardContent>
+                </Card>
+              )}
             </div>
-            <CardContent className="space-y-2.5 pt-4 text-sm">
-              {(currentPatient.pregnancy_due_date || currentPatient.birth_date) && (
-                <div className="flex flex-wrap gap-1.5">
-                  {currentPatient.pregnancy_due_date && (
-                    <span className="inline-flex items-center rounded-full bg-pink-100 px-2.5 py-0.5 text-xs font-medium text-pink-700 dark:bg-pink-950/50 dark:text-pink-300">
-                      Grossesse · terme {new Date(currentPatient.pregnancy_due_date).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}
-                    </span>
-                  )}
-                  {medicalHistoryEntries.length > 0 && (
-                    <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-                      {medicalHistoryEntries.length} ATCD
-                    </span>
-                  )}
-                </div>
-              )}
-              <dl className="space-y-1.5 text-muted-foreground">
-                {currentPatient.birth_date && (
-                  <div className="flex items-center gap-2">
-                    <CalendarCheck className="h-3.5 w-3.5 shrink-0 opacity-60" />
-                    <span>{formatDate(currentPatient.birth_date)}</span>
-                  </div>
-                )}
-                {currentPatient.profession && (
-                  <div className="flex items-center gap-2">
-                    <Stethoscope className="h-3.5 w-3.5 shrink-0 opacity-60" />
-                    <span className="truncate">{currentPatient.profession}</span>
-                  </div>
-                )}
-                {currentPatient.sport_activity && (
-                  <div className="flex items-center gap-2">
-                    <Activity className="h-3.5 w-3.5 shrink-0 opacity-60" />
-                    <span className="truncate">{currentPatient.sport_activity}</span>
-                  </div>
-                )}
-                {currentPatient.primary_physician && (
-                  <div className="flex items-center gap-2">
-                    <Stethoscope className="h-3.5 w-3.5 shrink-0 opacity-60" />
-                    <span className="truncate">Médecin traitant : {currentPatient.primary_physician}</span>
-                  </div>
-                )}
-                {currentPatient.phone && (
-                  <div className="flex items-center gap-2">
-                    <span className="truncate">{currentPatient.phone}</span>
-                  </div>
-                )}
-                {currentPatient.email && (
-                  <div className="flex items-center gap-2">
-                    <span className="truncate">{currentPatient.email}</span>
-                  </div>
-                )}
-              </dl>
-              {currentPatient.notes && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 dark:border-amber-900/50 dark:bg-amber-950/30">
-                  <p className="mb-1 text-xs font-medium text-amber-800 dark:text-amber-300">Notes</p>
-                  <p className="whitespace-pre-wrap text-xs text-amber-900 dark:text-amber-200">{currentPatient.notes}</p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+          </DialogContent>
+        </Dialog>
 
-          <MedicalHistorySectionWrapper
-            patientId={currentPatient.id}
-            initialEntries={medicalHistoryEntries}
-            refreshTrigger={medicalHistoryRefreshKey}
-          />
-
-          {attachmentsCard}
-
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full gap-2 border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100 hover:text-violet-800 dark:border-violet-800/50 dark:bg-violet-950/40 dark:text-violet-300 dark:hover:bg-violet-900/50"
-            onClick={() => setShowPrescriptionsList(true)}
-          >
-            <Dumbbell className="h-4 w-4" />
-            Fiches exercices du patient
-          </Button>
-
-          {pastConsultations && pastConsultations.length > 0 && (
-            <Card className={CARD_TINT}>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-lg">Consultations passées</CardTitle>
-                <p className="text-xs text-muted-foreground">{pastConsultations.length} consultation{pastConsultations.length > 1 ? 's' : ''}</p>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {pastConsultations.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setViewingConsultation(c)}
-                    className="block w-full text-left rounded-lg border p-3 hover:bg-muted/50 transition-colors"
-                  >
-                    <div className="flex items-center justify-between mb-1">
-                      <p className="text-xs font-medium text-muted-foreground">
-                        {formatDateTime(c.date_time)}
-                      </p>
-                      <Eye className="h-3 w-3 text-muted-foreground" />
+        <Dialog open={!!viewingConsultation} onOpenChange={(open) => !open && setViewingConsultation(null)}>
+          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+            {viewingConsultation && (
+              <>
+                <DialogHeader>
+                  <DialogTitle>
+                    Consultation du {formatDateTime(viewingConsultation.date_time)}
+                  </DialogTitle>
+                  <p className="text-sm text-muted-foreground">{viewingConsultation.reason}</p>
+                </DialogHeader>
+                <div className="space-y-4 mt-2">
+                  {(viewingConsultation.anamnesis || viewingConsultation.anamnesis_sections) && (
+                    <div>
+                      <AnamnesisDisplay
+                        heading={<h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1">Anamnèse</h4>}
+                        anamnesis={viewingConsultation.anamnesis}
+                        anamnesisSections={viewingConsultation.anamnesis_sections}
+                        anamnesisSummary={viewingConsultation.anamnesis_summary}
+                        reason={viewingConsultation.reason}
+                      />
                     </div>
-                    <p className="text-sm font-medium line-clamp-1">{c.reason}</p>
-                    {c.examination && (
-                      <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                        {c.examination}
-                      </p>
-                    )}
-                  </button>
-                ))}
-              </CardContent>
-            </Card>
-          )}
-
-          <Dialog open={!!viewingConsultation} onOpenChange={(open) => !open && setViewingConsultation(null)}>
-            <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
-              {viewingConsultation && (
-                <>
-                  <DialogHeader>
-                    <DialogTitle>
-                      Consultation du {formatDateTime(viewingConsultation.date_time)}
-                    </DialogTitle>
-                    <p className="text-sm text-muted-foreground">{viewingConsultation.reason}</p>
-                  </DialogHeader>
-                  <div className="space-y-4 mt-2">
-                    {(viewingConsultation.anamnesis || viewingConsultation.anamnesis_sections) && (
-                      <div>
-                        <AnamnesisDisplay
-                          heading={<h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1">Anamnèse</h4>}
-                          anamnesis={viewingConsultation.anamnesis}
-                          anamnesisSections={viewingConsultation.anamnesis_sections}
-                          anamnesisSummary={viewingConsultation.anamnesis_summary}
-                          reason={viewingConsultation.reason}
-                        />
-                      </div>
-                    )}
-                    {viewingConsultation.clinical_hypotheses && (
-                      <div>
-                        {(viewingConsultation.anamnesis || viewingConsultation.anamnesis_sections) && <Separator />}
-                        <h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1 mt-3">
-                          Hypothèses cliniques
-                        </h4>
-                        <HypothesesDisplay clinicalHypotheses={viewingConsultation.clinical_hypotheses} />
-                      </div>
-                    )}
-                    {viewingConsultation.examination && (
-                      <div>
-                        <Separator />
-                        <h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1 mt-3">
-                          Examen clinique et traitement
-                        </h4>
-                        <MarkdownText text={viewingConsultation.examination} />
-                      </div>
-                    )}
-                    {viewingConsultation.advice && (
-                      <div>
-                        <Separator />
-                        <h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1 mt-3">
-                          Conseils donnés
-                        </h4>
-                        <MarkdownText text={viewingConsultation.advice} />
-                      </div>
-                    )}
-                    {!viewingConsultation.anamnesis && !viewingConsultation.examination && !viewingConsultation.advice && !viewingConsultation.clinical_hypotheses && (
-                      <p className="text-sm text-muted-foreground italic">
-                        Aucun contenu clinique renseigné
-                      </p>
-                    )}
-                  </div>
-                </>
-              )}
-            </DialogContent>
-          </Dialog>
-        </div>
-        <div>{formContent}</div>
+                  )}
+                  {viewingConsultation.clinical_hypotheses && (
+                    <div>
+                      {(viewingConsultation.anamnesis || viewingConsultation.anamnesis_sections) && <Separator />}
+                      <h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1 mt-3">
+                        Hypothèses cliniques
+                      </h4>
+                      <HypothesesDisplay clinicalHypotheses={viewingConsultation.clinical_hypotheses} />
+                    </div>
+                  )}
+                  {viewingConsultation.examination && (
+                    <div>
+                      <Separator />
+                      <h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1 mt-3">
+                        Examen clinique et traitement
+                      </h4>
+                      <MarkdownText text={viewingConsultation.examination} />
+                    </div>
+                  )}
+                  {viewingConsultation.advice && (
+                    <div>
+                      <Separator />
+                      <h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1 mt-3">
+                        Conseils donnés
+                      </h4>
+                      <MarkdownText text={viewingConsultation.advice} />
+                    </div>
+                  )}
+                  {!viewingConsultation.anamnesis && !viewingConsultation.examination && !viewingConsultation.advice && !viewingConsultation.clinical_hypotheses && (
+                    <p className="text-sm text-muted-foreground italic">
+                      Aucun contenu clinique renseigné
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+          </DialogContent>
+        </Dialog>
         {modals}
       </div>
     )

@@ -6,6 +6,7 @@ import { Mic, MicOff, Sparkles, Loader2, RotateCcw, Check, AlertCircle, WifiOff,
 import { cn } from '@/lib/utils'
 import { sectionsToMarkdown } from '@/lib/anamnesis'
 import type { PatientFieldsDetected } from '@/types/ai'
+import { encodeAnamnesisSummary, sanitizeHighlights } from '@/lib/anamnesis-highlights'
 
 export type { PatientFieldsDetected }
 
@@ -326,7 +327,11 @@ export function AnamnesisRecorder({ onApply, onHypothesesStart, onHypothesesRead
         reason: data.reason,
         anamnesis: anamnesisText,
         sections: data.sections,
-        summary: typeof data.summary === 'string' && data.summary.trim() ? data.summary.trim() : undefined,
+        // Phrase de synthèse + points clés, rangés ensemble (voir anamnesis-highlights).
+        summary: encodeAnamnesisSummary(
+          typeof data.summary === 'string' ? data.summary : null,
+          sanitizeHighlights(data.highlights),
+        ),
       })
       if (data.patient_fields && Object.keys(data.patient_fields).length > 0) {
         setDetectedFields(data.patient_fields)

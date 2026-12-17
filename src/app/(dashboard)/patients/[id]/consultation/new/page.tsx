@@ -3,7 +3,6 @@ import Link from 'next/link'
 import { createClient } from '@/lib/db/server'
 import { ConsultationForm } from '@/components/consultations/consultation-form'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { ArrowLeft, Cake } from 'lucide-react'
 import { calculateAge } from '@/lib/utils'
 
@@ -73,23 +72,13 @@ export default async function NewConsultationPage({ params }: NewConsultationPag
           </p>
         </div>
       )}
-      <div className="flex items-center gap-4">
-        <Button variant="ghost" size="icon" asChild>
+      <div className="flex items-center gap-2">
+        <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
           <Link href={`/patients/${id}`}>
             <ArrowLeft className="h-4 w-4" />
           </Link>
         </Button>
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">
-            Nouvelle consultation
-          </h1>
-          <p className="text-muted-foreground flex items-center gap-2">
-            Patient:{' '}
-            <Badge variant="outline">
-              {patient.last_name} {patient.first_name}
-            </Badge>
-          </p>
-        </div>
+        <h1 className="text-sm font-medium text-muted-foreground">Nouvelle consultation</h1>
       </div>
 
       <ConsultationForm
