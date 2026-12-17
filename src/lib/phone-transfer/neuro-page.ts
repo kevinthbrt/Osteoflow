@@ -1,5 +1,5 @@
 /**
- * Page servie au téléphone pour remplir l'antisèche « Examen neurologique
+ * Page servie au téléphone pour remplir l'examen guidé « Examen neurologique
  * lombaire » (voir server.ts, session de type « examen-neuro »).
  *
  * Même principe que la page d'envoi de documents : page autonome, sans

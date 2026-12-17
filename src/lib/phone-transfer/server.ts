@@ -43,7 +43,7 @@ const ALLOWED_TYPES = /^(image\/[a-z0-9.+-]+|application\/pdf)$/i
 
 /**
  * Ce que la session attend du téléphone : des documents (pièces jointes) ou
- * un examen neurologique rempli sur le téléphone (antisèche).
+ * un examen neurologique rempli sur le téléphone (examen guidé).
  */
 export type TransferKind = 'fichiers' | 'examen-neuro'
 /** Un examen fait quelques kilo-octets ; au-delà, l'envoi est refusé. */

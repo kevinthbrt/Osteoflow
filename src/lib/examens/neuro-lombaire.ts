@@ -1,5 +1,5 @@
 /**
- * Antisèche « Examen neurologique lombaire » : définition de l'examen,
+ * Examen guidé « Examen neurologique lombaire » : définition de l'examen,
  * analyse (alertes, concordance des trois plans) et compte rendu texte
  * inséré dans l'examen de la consultation.
  *

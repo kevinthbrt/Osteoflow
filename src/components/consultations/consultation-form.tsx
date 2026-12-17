@@ -1985,7 +1985,7 @@ export function ConsultationForm({
                                   className="h-8 gap-1.5 text-muted-foreground hover:text-foreground"
                                 >
                                   <BookMarked className="h-4 w-4" />
-                                  Antisèches
+                                  Examens guidés
                                 </Button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
