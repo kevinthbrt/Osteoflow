@@ -16,12 +16,14 @@ const PROXY_BASE = 'https://osteoupgrade.vercel.app'
 // ─── Mode 2 : clé Groq locale (développement / utilisateur avec clé perso) ────
 // Définir GROQ_API_KEY dans .env.local. Gratuit jusqu'à 7200 s/jour par clé.
 
-async function transcribeViaProxy(arrayBuffer: ArrayBuffer, secret: string): Promise<string> {
+async function transcribeViaProxy(arrayBuffer: ArrayBuffer, secret: string, prompt?: string): Promise<string> {
   const formData = new FormData()
   // File n'est pas disponible globalement en Node.js 18 (Electron).
   // Blob + 3ème arg de FormData.append = équivalent portable.
   const blob = new Blob([arrayBuffer], { type: 'audio/webm' })
   formData.append('file', blob, 'audio.webm')
+  // Vocabulaire attendu (termes du praticien) : oriente Whisper sur le jargon.
+  if (prompt) formData.append('prompt', prompt)
 
   const res = await fetch(`${PROXY_BASE}/api/osteoflow/transcribe`, {
     method: 'POST',
@@ -42,7 +44,7 @@ async function transcribeViaProxy(arrayBuffer: ArrayBuffer, secret: string): Pro
   return (data.transcript ?? '').trim()
 }
 
-async function transcribeViaGroq(arrayBuffer: ArrayBuffer, apiKey: string): Promise<string> {
+async function transcribeViaGroq(arrayBuffer: ArrayBuffer, apiKey: string, prompt?: string): Promise<string> {
   const Groq = (await import('groq-sdk')).default
   const groq = new Groq({ apiKey })
 
@@ -51,6 +53,7 @@ async function transcribeViaGroq(arrayBuffer: ArrayBuffer, apiKey: string): Prom
     model: 'whisper-large-v3-turbo',
     language: 'fr',
     response_format: 'text',
+    ...(prompt ? { prompt } : {}),
   })
 
   return (typeof transcription === 'string' ? transcription : (transcription as any).text ?? '').trim()
@@ -74,15 +77,23 @@ export async function POST(req: Request) {
 
     let text: string
 
+    // Lexique facultatif envoyé par le client (en-tête encodé en URI) : la
+    // dictée du traitement y met les termes du praticien.
+    let prompt: string | undefined
+    const rawPrompt = req.headers.get('x-transcribe-prompt')
+    if (rawPrompt) {
+      try { prompt = decodeURIComponent(rawPrompt).trim().slice(-400) || undefined } catch { prompt = undefined }
+    }
+
     const groqKey = process.env.GROQ_API_KEY
     const proxySecret = process.env.OSTEOFLOW_PROXY_SECRET
 
     if (proxySecret) {
       // Mode proxy — production commerciale (pas de clé Groq nécessaire côté client)
-      text = await transcribeViaProxy(arrayBuffer, proxySecret)
+      text = await transcribeViaProxy(arrayBuffer, proxySecret, prompt)
     } else if (groqKey) {
       // Mode clé locale — développement ou utilisateur avec sa propre clé
-      text = await transcribeViaGroq(arrayBuffer, groqKey)
+      text = await transcribeViaGroq(arrayBuffer, groqKey, prompt)
     } else {
       return NextResponse.json(
         { error: 'Transcription non configurée. Ajoutez GROQ_API_KEY dans .env.local.' },

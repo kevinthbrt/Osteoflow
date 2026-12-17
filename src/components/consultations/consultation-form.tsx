@@ -63,6 +63,9 @@ import { AttachmentRenameButton } from '@/components/consultations/attachment-na
 import { useEntitlements } from '@/hooks/use-entitlements'
 import { SessionControls, type DraftStatus } from '@/components/consultations/session-bar'
 import { PatientBanner } from '@/components/consultations/patient-banner'
+import { TreatmentDictation } from '@/components/consultations/treatment-dictation'
+import { AdviceChips } from '@/components/consultations/advice-chips'
+import { appendBlock, rememberAdvice } from '@/lib/consultations/treatment-dictation'
 import { AtMentionDropdown } from '@/components/consultations/at-mention-dropdown'
 import {
   POST_SESSION_ADVICE_OPTIONS,
@@ -1956,6 +1959,19 @@ export function ConsultationForm({
                         ) : null
                       }
                     />
+                    <TreatmentDictation
+                      reason={reason}
+                      disabled={isLoading}
+                      onResult={({ text, advice: dictatedAdvice }) => {
+                        if (text) setValue('examination', appendBlock(getValues('examination'), text), { shouldDirty: true })
+                        if (dictatedAdvice.length > 0) {
+                          setValue('advice', dictatedAdvice.reduce((acc, line) => appendBlock(acc, line), getValues('advice') || ''), { shouldDirty: true })
+                          rememberAdvice(dictatedAdvice)
+                        }
+                        toast({ title: 'Traitement ajouté', description: 'Relisez et corrigez si besoin.', variant: 'success' })
+                        setTimeout(saveDraftNow, 0)
+                      }}
+                    />
                     <Textarea
                       id="examination"
                       data-autoresize
@@ -2106,6 +2122,12 @@ export function ConsultationForm({
 
                   <div id="sec-conseils" className="space-y-2.5 scroll-mt-24">
                     <SectionHeading icon={Lightbulb} title="Conseils donnés" tone={SECTION_TONES.conseils} />
+                    <AdviceChips
+                      value={advice}
+                      disabled={isLoading}
+                      onChange={(next) => setValue('advice', next, { shouldDirty: true })}
+                      onOther={() => document.getElementById('advice')?.focus()}
+                    />
                     <Textarea
                       id="advice"
                       data-autoresize
@@ -2113,7 +2135,7 @@ export function ConsultationForm({
                       onInput={autoResize}
                       disabled={isLoading}
                       placeholder="Exercices, postures, recommandations..."
-                      rows={3}
+                      rows={2}
                       className="min-h-[96px] resize-none overflow-hidden border-transparent bg-muted/40 shadow-none transition-[height,background-color] duration-200 hover:bg-muted/60 focus-visible:border-input focus-visible:bg-card"
                     />
                     {errors.advice && (
