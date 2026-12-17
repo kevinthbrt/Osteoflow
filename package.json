@@ -5,6 +5,7 @@
   "main": "electron/main.js",
   "scripts": {
     "dev": "next dev -p 3456",
+    "dev:consultations": "npm run build:electron && node scripts/consultations-dev.cjs",
     "dev:electron": "npm run build:electron && concurrently \"next dev --webpack -p 3456\" \"wait-on http://localhost:3456 && electron .\"",
     "build": "next build",
     "build:electron": "tsc -p electron/tsconfig.json",

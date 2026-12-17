@@ -1,25 +1,17 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
-import { Check, FileText, Plus, X } from 'lucide-react'
+import { AlertTriangle, CircleHelp, FileText, Plus, ShieldCheck, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { type AnamnesisSection, SECTION_STYLES } from '@/components/consultations/anamnesis-recorder'
+import { getRedFlagReview, RED_FLAG_TEXT, resetRedFlagConfirmation, SECTION_HEADINGS } from '@/lib/anamnesis'
+import type { AnamnesisSection } from '@/components/consultations/anamnesis-recorder'
 
-/**
- * Zone de texte qui grandit avec son contenu — pour éditer les lignes des cartes
- * sans tronquer le texte (un <input> mono-ligne coupait les items longs).
- */
-function GrowTextarea({
-  value,
-  onChange,
-  placeholder,
-  className,
-}: {
+function GrowTextarea({ value, onChange, label, placeholder = '—' }: {
   value: string
   onChange: (value: string) => void
+  label: string
   placeholder?: string
-  className?: string
 }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -35,175 +27,146 @@ function GrowTextarea({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      className={cn('resize-none overflow-hidden bg-transparent outline-none border-0 p-0', className)}
+      aria-label={label}
+      className="min-w-0 flex-1 resize-none overflow-hidden rounded border-0 bg-transparent p-0 leading-relaxed placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     />
   )
 }
 
-
 interface AnamnesisCardsProps {
   reason?: string
   sections: AnamnesisSection[]
-  /** Bascule vers l'édition en texte libre (filet de sécurité). */
   onEdit: () => void
   disabled?: boolean
-  /** Si fourni, les cartes deviennent éditables et notifient chaque changement. */
   onChange?: (sections: AnamnesisSection[]) => void
-  /** Édition du motif (chip 🎯). Disponible uniquement en mode éditable. */
   onReasonChange?: (reason: string) => void
+}
+
+const missingFlags: AnamnesisSection = {
+  id: 'red_flags', label: SECTION_HEADINGS.red_flags, color: 'slate', icon: '🚩', items: [],
 }
 
 export function AnamnesisCards({ reason, sections, onEdit, disabled, onChange, onReasonChange }: AnamnesisCardsProps) {
   const editable = !!onChange && !disabled
+  const cards = sections.some((s) => s.id === 'red_flags') ? sections : [...sections, missingFlags]
+  const { status, items, hints, legacy } = getRedFlagReview(cards)
+  const confirmed = status === 'clear'
+  const StatusIcon = confirmed ? ShieldCheck : status === 'present' ? AlertTriangle : CircleHelp
 
-  const update = (next: AnamnesisSection[]) => onChange?.(next)
+  const editItems = (index: number, values: string[]) => {
+    const next = cards.map((s, i) => i === index ? { ...s, items: values } : s)
+    onChange?.(resetRedFlagConfirmation(next))
+  }
 
-  const setItem = (si: number, ii: number, value: string) =>
-    update(sections.map((s, i) => (i === si ? { ...s, items: s.items.map((it, j) => (j === ii ? value : it)) } : s)))
-
-  const addItem = (si: number) =>
-    update(
-      sections.map((s, i) =>
-        i === si
-          ? {
-              ...s,
-              // On retire le placeholder "—" dès qu'on ajoute une vraie ligne.
-              items: [...s.items.filter((it) => it !== '—'), ''],
-              ...(s.id === 'red_flags' ? { allClear: false } : {}),
-            }
-          : s,
-      ),
-    )
-
-  const removeItem = (si: number, ii: number) =>
-    update(sections.map((s, i) => (i === si ? { ...s, items: s.items.filter((_, j) => j !== ii) } : s)))
-
-  const setAllClear = (si: number, value: boolean) =>
-    update(sections.map((s, i) => (i === si ? { ...s, allClear: value, items: value ? [] : s.items } : s)))
+  const confirmScreening = (checked: boolean) => {
+    if (status === 'present') return
+    onChange?.(cards.map((s) => s.id === 'red_flags'
+      ? { ...s, allClear: checked, practitionerConfirmed: checked }
+      : s))
+  }
 
   return (
-    <div className="space-y-2 relative group">
+    <div className="space-y-2.5 text-[13px]">
       {(reason || editable) && (
-        editable && onReasonChange ? (
-          <div className="flex items-start gap-1.5 text-xs font-semibold text-red-700 dark:text-red-300">
-            <span className="shrink-0">🎯</span>
+        <div className="flex items-center gap-2 font-semibold">
+          {editable && onReasonChange ? (
             <GrowTextarea
               value={reason ?? ''}
-              onChange={onReasonChange}
+              onChange={(value) => {
+                if (confirmed) onChange?.(resetRedFlagConfirmation(cards))
+                onReasonChange(value)
+              }}
+              label="Motif principal"
               placeholder="Motif principal"
-              className="flex-1 text-xs font-semibold text-red-700 dark:text-red-300 placeholder:text-red-400/70"
             />
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 max-w-full break-words bg-red-50 border border-red-200 dark:bg-red-950/30 dark:border-red-800 text-red-700 dark:text-red-300 text-xs font-semibold rounded-full px-3 py-1">
-              🎯 {reason}
-            </span>
-          </div>
-        )
+          ) : <p className="min-w-0 flex-1 break-words">{reason}</p>}
+          {!disabled && (
+            <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" onClick={onEdit}>
+              <FileText className="mr-1 h-3.5 w-3.5" /> Texte libre
+            </Button>
+          )}
+        </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-        {sections.map((section, si) => {
-          const isRedFlags = section.id === 'red_flags'
-          const effectiveColor = isRedFlags ? (section.allClear ? 'green' : 'red') : section.color
-          const styles = SECTION_STYLES[effectiveColor] ?? SECTION_STYLES.slate
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {cards.map((section, si) => {
+          const flags = section.id === 'red_flags'
+          const label = flags ? SECTION_HEADINGS.red_flags : section.label
           return (
             <div
               key={section.id}
-              className={cn('rounded-lg border px-2.5 py-2 text-xs min-w-0', styles.card, isRedFlags && 'sm:col-span-2')}
+              className={cn(
+                'min-w-0 rounded-lg border border-border bg-muted/20 px-3 py-2.5',
+                flags && 'sm:col-span-2',
+                flags && confirmed && 'border-green-200 bg-green-50/60 dark:border-green-800 dark:bg-green-950/20',
+                flags && items.length > 0 && 'border-red-300 bg-red-50/60 dark:border-red-800 dark:bg-red-950/30',
+                flags && hints.length > 0 && 'border-amber-300 bg-amber-50/60 dark:border-amber-800 dark:bg-amber-950/30',
+              )}
             >
-              <div className="flex items-center gap-1.5 mb-1.5 min-w-0">
-                <span className="shrink-0">{section.icon}</span>
-                <span className={cn('font-semibold uppercase tracking-wide text-[10px] leading-tight break-words min-w-0', styles.label)}>
-                  {section.label}
-                </span>
-                {isRedFlags && editable && (
-                  <label className="ml-auto flex items-center gap-1 text-[10px] font-medium cursor-pointer text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      className="h-3 w-3 accent-green-600"
-                      checked={!!section.allClear}
-                      onChange={(e) => setAllClear(si, e.target.checked)}
-                    />
-                    Aucun identifié
-                  </label>
-                )}
-                {isRedFlags && !editable && section.allClear && (
-                  <span className="ml-auto flex items-center gap-1 text-[10px] font-medium text-green-600 dark:text-green-400">
-                    <Check className="h-3 w-3" /> Aucun identifié
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <h4 className={cn(
+                  'flex items-center gap-1.5 text-[13px] font-semibold',
+                  flags && confirmed && 'text-green-800 dark:text-green-300',
+                  flags && items.length > 0 && 'text-red-800 dark:text-red-300',
+                  flags && hints.length > 0 && 'text-amber-800 dark:text-amber-300',
+                )}>
+                  {flags && <StatusIcon className="h-4 w-4" />}
+                  {label}
+                </h4>
+                {flags && (
+                  <span className="text-xs" role="status">
+                    {status === 'present' ? 'À vérifier' : confirmed ? RED_FLAG_TEXT.clear : legacy ? RED_FLAG_TEXT.legacy : RED_FLAG_TEXT.unscreened}
                   </span>
+                )}
+                {editable && (
+                  <button
+                    type="button"
+                    className="ml-auto flex items-center gap-1 rounded px-1 py-0.5 text-xs font-medium text-primary hover:bg-muted"
+                    aria-label={`Ajouter une ligne à la rubrique ${label}`}
+                    onClick={() => editItems(si, [...section.items.filter((item) => item !== '—'), ''])}
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Ajouter
+                  </button>
                 )}
               </div>
 
-              {editable ? (
-                <div className="space-y-1">
-                  {!(isRedFlags && section.allClear) &&
-                    section.items.map((item, i) => (
-                      <div key={i} className="flex items-start gap-1">
-                        <span className="opacity-40 shrink-0 leading-relaxed">·</span>
-                        <GrowTextarea
-                          value={item === '—' ? '' : item}
-                          onChange={(v) => setItem(si, i, v)}
-                          placeholder="—"
-                          className={cn('flex-1 leading-relaxed placeholder:text-muted-foreground/50', styles.item)}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => removeItem(si, i)}
-                          className="shrink-0 mt-0.5 text-muted-foreground/50 hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity"
-                          aria-label="Supprimer la ligne"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </div>
-                    ))}
-                  {!(isRedFlags && section.allClear) && (
+              {flags && hints.length > 0 && (
+                <p className="mt-1 break-words text-amber-900 dark:text-amber-200">
+                  {RED_FLAG_TEXT.hints} · {hints.join(' · ')}
+                </p>
+              )}
+              {flags && editable && status !== 'present' && (
+                <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium">
+                  <input type="checkbox" className="h-4 w-4 accent-green-700" checked={confirmed} onChange={(e) => confirmScreening(e.target.checked)} />
+                  J’ai vérifié les signes d’alerte et n’en ai identifié aucun
+                </label>
+              )}
+
+              {section.items.map((item, i) => {
+                if (flags && (item === '—' || confirmed || (!editable && !item.trim()))) return null
+                if (!editable) return <p key={i} className="mt-1 break-words leading-relaxed">{item}</p>
+                return (
+                  <div key={i} className="mt-1 flex items-start gap-1.5">
+                    <GrowTextarea
+                      value={item === '—' ? '' : item}
+                      label={`${label}, ligne ${i + 1}`}
+                      onChange={(value) => editItems(si, section.items.map((it, j) => i === j ? value : it))}
+                    />
                     <button
                       type="button"
-                      onClick={() => addItem(si)}
-                      className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors mt-0.5"
+                      onClick={() => editItems(si, section.items.filter((_, j) => j !== i))}
+                      className="shrink-0 rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      aria-label={`Supprimer la ligne ${i + 1} de la rubrique ${label}`}
                     >
-                      <Plus className="h-2.5 w-2.5" /> ajouter
+                      <X className="h-3.5 w-3.5" />
                     </button>
-                  )}
-                </div>
-              ) : isRedFlags && section.allClear ? (
-                <div className="flex flex-wrap gap-x-4 gap-y-0.5">
-                  {section.items.filter((i) => i !== '—').map((item, i) => (
-                    <span key={i} className={cn('flex items-center gap-1', styles.item)}>
-                      <Check className="h-2.5 w-2.5 text-green-500 shrink-0" />
-                      {item}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <ul className="space-y-0.5 list-none pl-0">
-                  {section.items.map((item, i) => (
-                    <li key={i} className={cn('leading-relaxed break-words', item === '—' ? 'text-muted-foreground italic' : styles.item)}>
-                      {item !== '—' && <span className="mr-1 opacity-40">·</span>}
-                      {item}
-                    </li>
-                  ))}
-                </ul>
-              )}
+                  </div>
+                )
+              })}
             </div>
           )
         })}
       </div>
-
-      {!disabled && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="absolute top-0 right-0 h-6 px-1.5 text-xs text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity"
-          onClick={onEdit}
-        >
-          <FileText className="h-3 w-3 mr-1" />
-          Texte libre
-        </Button>
-      )}
     </div>
   )
 }

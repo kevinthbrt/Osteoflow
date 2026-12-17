@@ -49,7 +49,7 @@ describe('buildAnamnesisSummary', () => {
     const summary = buildAnamnesisSummary(
       base({ history: { items: ['Amaigrissement de 5 kg en 2 mois'] } }),
     )
-    expect(summary.redFlags.status).toBe('clear')
+    expect(summary.redFlags.status).toBe('present')
     expect(summary.redFlagHints).toEqual(['Amaigrissement de 5 kg en 2 mois'])
   })
 
@@ -71,7 +71,7 @@ describe('markdownToSections', () => {
     const md = sectionsToMarkdown(base())
     const sections = markdownToSections(md)
     expect(sections?.map((s) => s.id)).toEqual(['history', 'pain', 'modulating', 'history_past', 'functional', 'red_flags'])
-    expect(sections?.find((s) => s.id === 'red_flags')?.allClear).toBe(true)
+    expect(buildAnamnesisSummary(sections!).redFlags.status).toBe('unscreened')
   })
 
   it('refuse un texte libre quelconque', () => {

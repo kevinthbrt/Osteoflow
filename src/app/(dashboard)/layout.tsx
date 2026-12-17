@@ -94,6 +94,11 @@ export default async function DashboardLayout({
           <Header user={user} practitioner={practitioner} />
           <PatientTabsBar />
           <main className="p-4 lg:px-8 lg:py-6">
+            {process.env.NODE_ENV === 'development' && process.env.OSTEOFLOW_TRIAL === '1' && (
+              <div role="status" className="mb-3 rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-950">
+                Essai consultations · Base séparée. Utilisez des données fictives. Les services connectés restent actifs.
+              </div>
+            )}
             {children}
           </main>
         </div>

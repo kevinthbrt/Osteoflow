@@ -1,5 +1,7 @@
 'use client'
 
+import { SettleBalance } from '@/components/invoices/settle-balance'
+
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/db/client'
@@ -138,7 +140,7 @@ export function InvoiceModal({ invoiceId, onClose }: Props) {
 
   const patient = invoice?.consultation?.patient
   const totalPaid = (invoice?.payments || []).reduce((s: number, p: any) => s + p.amount, 0)
-  const remaining = invoice ? invoice.amount - totalPaid : 0
+  const remaining = invoice ? Math.round((invoice.amount - totalPaid) * 100) / 100 : 0
 
   return (
     <>
@@ -325,10 +327,15 @@ export function InvoiceModal({ invoiceId, onClose }: Props) {
                           )}
                         </div>
                       )}
+                      {invoice.status === 'issued' && remaining > 0 && (
+                        <SettleBalance invoiceId={invoice.id} amount={remaining} onPaid={({ payment, paid_at }) =>
+                          setInvoice({ ...invoice, status: 'paid', paid_at, payments: [...invoice.payments, payment] })
+                        } />
+                      )}
                     </CardContent>
                   </Card>
 
-                  <ConsultationPaymentEditor
+                  <ConsultationPaymentEditor key={invoice.id + invoice.status}
                     payments={invoice.payments || []}
                     invoiceId={invoice.id}
                     invoiceAmount={invoice.amount}
@@ -355,7 +362,7 @@ export function InvoiceModal({ invoiceId, onClose }: Props) {
                         <SelectContent>
                           <SelectItem value="draft">Brouillon</SelectItem>
                           <SelectItem value="issued">Émise</SelectItem>
-                          <SelectItem value="paid">Payée</SelectItem>
+                          <SelectItem value="paid" disabled={remaining > 0}>Payée</SelectItem>
                           <SelectItem value="cancelled">Annulée</SelectItem>
                         </SelectContent>
                       </Select>

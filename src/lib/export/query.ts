@@ -8,6 +8,7 @@
  * périmètre cabinet).
  */
 
+import { describePainMark, parsePainMarks } from '@/lib/consultations/pain-map'
 import {
   getExportDataset,
   type ExportDataset,
@@ -101,6 +102,8 @@ export function formatExportRows(
 
 export function formatExportValue(value: unknown, field: ExportField): string {
   switch (field.kind) {
+    case 'pain_map':
+      return parsePainMarks(value).map(describePainMark).join(' · ')
     case 'date':
       return formatCsvDate(value)
     case 'datetime':

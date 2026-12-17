@@ -1,3 +1,5 @@
+import { dictationEndpoint } from '@/lib/consultations/ai-proxy'
+import { readTranscription } from '@/lib/consultations/dictation'
 import { NextResponse } from 'next/server'
 
 export const dynamic = 'force-dynamic'
@@ -11,19 +13,18 @@ export const maxDuration = 150
 // À activer sur osteoupgrade.vercel.app : POST /api/osteoflow/transcribe
 // avec header x-osteoflow-secret + body multipart/form-data (champ "file").
 
-const PROXY_BASE = 'https://osteoupgrade.vercel.app'
-
 // ─── Mode 2 : clé Groq locale (développement / utilisateur avec clé perso) ────
 // Définir GROQ_API_KEY dans .env.local. Gratuit jusqu'à 7200 s/jour par clé.
 
-async function transcribeViaProxy(arrayBuffer: ArrayBuffer, secret: string): Promise<string> {
+async function transcribeViaProxy(arrayBuffer: ArrayBuffer, secret: string) {
   const formData = new FormData()
   // File n'est pas disponible globalement en Node.js 18 (Electron).
   // Blob + 3ème arg de FormData.append = équivalent portable.
   const blob = new Blob([arrayBuffer], { type: 'audio/webm' })
   formData.append('file', blob, 'audio.webm')
 
-  const res = await fetch(`${PROXY_BASE}/api/osteoflow/transcribe`, {
+  const res = await fetch(dictationEndpoint('transcribe'), {
+    redirect: 'error',
     method: 'POST',
     headers: { 'x-osteoflow-secret': secret },
     body: formData,
@@ -39,10 +40,10 @@ async function transcribeViaProxy(arrayBuffer: ArrayBuffer, secret: string): Pro
   }
 
   const data = await res.json()
-  return (data.transcript ?? '').trim()
+  return readTranscription(data)
 }
 
-async function transcribeViaGroq(arrayBuffer: ArrayBuffer, apiKey: string): Promise<string> {
+async function transcribeViaGroq(arrayBuffer: ArrayBuffer, apiKey: string) {
   const Groq = (await import('groq-sdk')).default
   const groq = new Groq({ apiKey })
 
@@ -50,10 +51,10 @@ async function transcribeViaGroq(arrayBuffer: ArrayBuffer, apiKey: string): Prom
     file: Object.assign(new Blob([arrayBuffer], { type: 'audio/webm' }), { name: 'audio.webm' }) as any,
     model: 'whisper-large-v3-turbo',
     language: 'fr',
-    response_format: 'text',
+    response_format: 'verbose_json',
   })
 
-  return (typeof transcription === 'string' ? transcription : (transcription as any).text ?? '').trim()
+  return readTranscription(transcription)
 }
 
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024 // 4 MB — limite conservative avant le 4,5 Mo de Vercel
@@ -72,7 +73,7 @@ export async function POST(req: Request) {
       )
     }
 
-    let text: string
+    let text: ReturnType<typeof readTranscription>
 
     const groqKey = process.env.GROQ_API_KEY
     const proxySecret = process.env.OSTEOFLOW_PROXY_SECRET
@@ -90,7 +91,7 @@ export async function POST(req: Request) {
       )
     }
 
-    return NextResponse.json({ transcript: text })
+    return NextResponse.json(text)
   } catch (err: any) {
     console.error('[Transcribe]', err)
     if (err?.isRateLimit || (err instanceof Error && err.message.includes('429'))) {

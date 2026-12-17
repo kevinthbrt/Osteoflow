@@ -73,7 +73,7 @@ export async function GET(request: Request) {
         savedAt: draft.savedAt ?? null,
         // Un brouillon vide (séance ouverte sans rien saisir) ne compte pas
         hasContent:
-          ['reason', 'anamnesis', 'examination', 'advice'].some(
+          draft.has_voice === true || ['reason', 'anamnesis', 'examination', 'treatment', 'advice', 'pain_map', 'visit_context'].some(
             (field) => typeof draft[field] === 'string' && (draft[field] as string).trim().length > 0
           ) || (typeof draft.pending_attachments === 'number' && draft.pending_attachments > 0),
       })),

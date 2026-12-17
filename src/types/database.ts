@@ -277,6 +277,9 @@ export interface Database {
           anamnesis_summary: string | null
           clinical_hypotheses: string | null
           examination: string | null
+          treatment: string | null
+          pain_map: string | null
+          visit_context: string | null
           advice: string | null
           follow_up_7d: boolean
           follow_up_sent_at: string | null
@@ -295,6 +298,9 @@ export interface Database {
           anamnesis_summary?: string | null
           clinical_hypotheses?: string | null
           examination?: string | null
+          treatment?: string | null
+          pain_map?: string | null
+          visit_context?: string | null
           advice?: string | null
           follow_up_7d?: boolean
           follow_up_sent_at?: string | null
@@ -313,6 +319,9 @@ export interface Database {
           anamnesis_summary?: string | null
           clinical_hypotheses?: string | null
           examination?: string | null
+          treatment?: string | null
+          pain_map?: string | null
+          visit_context?: string | null
           advice?: string | null
           follow_up_7d?: boolean
           follow_up_sent_at?: string | null

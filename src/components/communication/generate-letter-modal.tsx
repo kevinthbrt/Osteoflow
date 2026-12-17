@@ -1,5 +1,6 @@
 'use client'
 
+import { examAndTreatment } from '@/lib/consultations/clinical-note'
 import { useState, useMemo, useEffect } from 'react'
 import {
   FileText,
@@ -66,6 +67,7 @@ interface ConsultationContext {
   reason: string
   anamnesis?: string | null
   examination?: string | null
+  treatment?: string | null
   advice?: string | null
 }
 
@@ -154,7 +156,7 @@ export function GenerateLetterModal({
                 date: consultation.date_time,
                 reason: consultation.reason,
                 anamnesis: consultation.anamnesis,
-                examination: consultation.examination,
+                examination: examAndTreatment(consultation.examination, consultation.treatment),
                 advice: consultation.advice,
               }
             : undefined,

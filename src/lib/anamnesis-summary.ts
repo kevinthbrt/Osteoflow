@@ -1,5 +1,5 @@
 import type { AnamnesisSection } from '@/components/consultations/anamnesis-recorder'
-import { SECTION_HEADINGS } from '@/lib/anamnesis'
+import { RED_FLAG_TEXT, SECTION_HEADINGS, getRedFlagReview, type RedFlagStatus } from '@/lib/anamnesis'
 
 /**
  * Vue « Synthèse » de l'anamnèse : calculée localement à partir des cartes
@@ -20,11 +20,11 @@ export interface SummaryGroup {
   items: string[]
 }
 
-export type RedFlagStatus = 'present' | 'clear' | 'unscreened'
+export type { RedFlagStatus } from '@/lib/anamnesis'
 
 export interface AnamnesisSummary {
   reason?: string
-  redFlags: { status: RedFlagStatus; items: string[] }
+  redFlags: { status: RedFlagStatus; items: string[]; legacy: boolean }
   /**
    * Éléments repérés par mots-clés dans les autres rubriques alors que l'IA n'a
    * signalé aucun drapeau rouge : simple filet de sécurité, à vérifier.
@@ -35,6 +35,14 @@ export interface AnamnesisSummary {
   groups: SummaryGroup[]
   /** Points non abordés pendant l'anamnèse (« — » dans les cartes). */
   notAddressed: string[]
+}
+
+function normalize(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[’]/g, "'")
 }
 
 const EMPTY = '—'
@@ -58,63 +66,13 @@ function isEmptyValue(value: string): boolean {
 // Ordre d'affichage des faits clés issus de la carte « Douleur ».
 const PAIN_KEY_ORDER = ['localisation', 'intensite', 'type', 'irradiations', 'irradiation']
 
-// Mots-clés d'alerte (formes sans accents comparées après normalisation).
-const RED_FLAG_KEYWORDS: { pattern: RegExp; label: string }[] = [
-  { pattern: /nocturne|reveil|reveille/, label: 'douleur nocturne' },
-  { pattern: /amaigri|perte de poids|perd du poids/, label: 'amaigrissement' },
-  { pattern: /fievre|febri|sueurs/, label: 'fièvre / sueurs' },
-  { pattern: /cancer|neoplas|tumeur|metasta|chimio/, label: 'contexte néoplasique' },
-  { pattern: /sphincter|incontinen|retention urinaire|\bselles?\b/, label: 'troubles sphinctériens' },
-  { pattern: /deficit|paralysie|perte de force|faiblesse/, label: 'déficit neurologique' },
-  { pattern: /paresthesi|fourmillement|engourdi|hypoesthesi|anesthesi/, label: 'troubles sensitifs' },
-  { pattern: /thoraci|dyspnee|essouffl|palpitation/, label: 'signe cardio-respiratoire' },
-  { pattern: /coup de tonnerre|trouble.{0,10}visu|\bvision|dysarthri|vertige|diplopi/, label: 'signe neurologique central' },
-  { pattern: /corticotherapie|corticoide|osteoporose/, label: 'fragilité osseuse' },
-  { pattern: /haute energie|chute de hauteur|accident de la route|avp/, label: 'traumatisme important' },
-  { pattern: /immunodepr|toxicomanie/, label: 'terrain infectieux' },
-]
-
-// Une ligne qui nie explicitement le signe ne doit pas lever d'alerte. Liste
-// volontairement courte : « non » ou « sans » apparaissent aussi dans des
-// formulations positives (« douleur non mécanique », « sans cause apparente »).
-const NEGATION = /\b(absente?s?|aucune?|pas de|pas d'|nie|negati(f|ve)s?|ras)\b/
-
-function normalize(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[’]/g, "'")
-}
-
-function findRedFlagHints(sections: AnamnesisSection[]): string[] {
-  const hints: string[] = []
-  for (const section of sections) {
-    if (section.id === 'red_flags') continue
-    for (const item of clean(section.items)) {
-      const text = normalize(item)
-      if (NEGATION.test(text)) continue
-      if (RED_FLAG_KEYWORDS.some(({ pattern }) => pattern.test(text))) hints.push(item)
-    }
-  }
-  return hints
-}
-
 export function buildAnamnesisSummary(sections: AnamnesisSection[], reason?: string): AnamnesisSummary {
   const byId = new Map(sections.map((s) => [s.id, s]))
   const notAddressed: string[] = []
   const keyFacts: KeyFact[] = []
   const groups: SummaryGroup[] = []
 
-  // ── Drapeaux rouges ──────────────────────────────────────────────
-  const rf = byId.get('red_flags')
-  const rfItems = clean(rf?.items)
-  let status: RedFlagStatus
-  if (!rf) status = 'unscreened'
-  else if (rf.allClear) status = 'clear'
-  else if (rfItems.length > 0) status = 'present'
-  // Section présente, non cochée et vide : le dépistage n'a rien remonté.
-  else status = 'clear'
+  const { hints: redFlagHints, ...redFlags } = getRedFlagReview(sections)
 
   // ── Douleur : faits clés ─────────────────────────────────────────
   const pain = byId.get('pain')
@@ -174,11 +132,9 @@ export function buildAnamnesisSummary(sections: AnamnesisSection[], reason?: str
     groups.push({ id: section.id, label, icon: section.icon, items })
   }
 
-  const redFlagHints = status === 'present' ? [] : findRedFlagHints(sections)
-
   return {
     reason: reason?.trim() || undefined,
-    redFlags: { status, items: status === 'present' ? rfItems : [] },
+    redFlags,
     redFlagHints,
     keyFacts,
     groups,
@@ -214,10 +170,22 @@ export function markdownToSections(markdown: string | null | undefined): Anamnes
   }
 
   if (sections.length === 0) return null
-  const rf = sections.find((s) => s.id === 'red_flags')
-  if (rf && rf.items.length === 1 && normalize(rf.items[0]) === 'aucun identifie') {
-    rf.items = []
-    rf.allClear = true
+  for (const section of sections) {
+    if (section.id !== 'red_flags') continue
+    // Seule la mention explicite créée après validation est réversible.
+    if (section.items.length === 1 && section.items[0] === RED_FLAG_TEXT.clear) {
+      section.allClear = true
+      section.practitionerConfirmed = true
+      section.items = []
+    } else {
+      section.items = section.items.filter((item) => {
+        if (normalize(item) === 'aucun identifie' || item === RED_FLAG_TEXT.legacy) {
+          section.allClear = true
+          return false
+        }
+        return item !== RED_FLAG_TEXT.unscreened && item !== RED_FLAG_TEXT.hints
+      })
+    }
   }
   return sections
 }

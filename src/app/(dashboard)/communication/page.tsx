@@ -1,5 +1,6 @@
 'use client'
 
+import { examAndTreatment } from '@/lib/consultations/clinical-note'
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import {
@@ -89,6 +90,7 @@ interface Consultation {
   reason: string
   anamnesis: string | null
   examination: string | null
+  treatment: string | null
   advice: string | null
 }
 
@@ -143,7 +145,7 @@ export default function CommunicationPage() {
     }
     setLoadingConsultations(true)
     db.from('consultations')
-      .select('id, date_time, reason, anamnesis, examination, advice')
+      .select('id, date_time, reason, anamnesis, examination, treatment, advice')
       .eq('patient_id', selectedPatient.id)
       .is('archived_at', null)
       .order('date_time', { ascending: false })
@@ -194,7 +196,7 @@ export default function CommunicationPage() {
                 date_time: selectedConsultation.date_time,
                 reason: selectedConsultation.reason,
                 anamnesis: selectedConsultation.anamnesis,
-                examination: selectedConsultation.examination,
+                examination: examAndTreatment(selectedConsultation.examination, selectedConsultation.treatment),
                 advice: selectedConsultation.advice,
               }
             : undefined,

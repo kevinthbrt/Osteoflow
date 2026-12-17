@@ -1,5 +1,7 @@
 'use client'
 
+import { SettleBalance } from '@/components/invoices/settle-balance'
+
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -195,7 +197,7 @@ export default function InvoicePage() {
 
   const patient = invoice.consultation.patient
   const totalPaid = invoice.payments.reduce((sum, p) => sum + p.amount, 0)
-  const remaining = invoice.amount - totalPaid
+  const remaining = Math.round((invoice.amount - totalPaid) * 100) / 100
 
   return (
     <div className="space-y-6">
@@ -388,6 +390,11 @@ export default function InvoicePage() {
                   )}
                 </div>
               )}
+              {invoice.status === 'issued' && remaining > 0 && (
+                <SettleBalance invoiceId={invoice.id} amount={remaining} onPaid={({ payment, paid_at }) =>
+                  setInvoice({ ...invoice, status: 'paid', paid_at, payments: [...invoice.payments, payment] })
+                } />
+              )}
             </CardContent>
           </Card>
         </div>
@@ -407,7 +414,7 @@ export default function InvoicePage() {
                 <SelectContent>
                   <SelectItem value="draft">Brouillon</SelectItem>
                   <SelectItem value="issued">Émise</SelectItem>
-                  <SelectItem value="paid">Payée</SelectItem>
+                  <SelectItem value="paid" disabled={remaining > 0}>Payée</SelectItem>
                   <SelectItem value="cancelled">Annulée</SelectItem>
                 </SelectContent>
               </Select>

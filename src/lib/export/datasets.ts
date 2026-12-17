@@ -17,7 +17,7 @@ import { EXPENSE_CATEGORY_LABELS, EXPENSE_RECURRENCE_LABELS } from '@/lib/financ
 import { ASSET_CATEGORY_LABELS } from '@/lib/finance/depreciation'
 
 /** Décide du formatage appliqué à la valeur brute renvoyée par SQLite. */
-export type ExportValueKind = 'text' | 'date' | 'datetime' | 'number' | 'amount' | 'boolean'
+export type ExportValueKind = 'text' | 'date' | 'datetime' | 'number' | 'amount' | 'boolean' | 'pain_map'
 
 export interface ExportField {
   key: string
@@ -159,6 +159,11 @@ export const EXPORT_DATASETS: ExportDataset[] = [
       { key: 'anamnesis', label: 'Anamnèse', sql: 'consultations.anamnesis', kind: 'text', health: true },
       { key: 'clinical_hypotheses', label: 'Hypothèses cliniques', sql: 'consultations.clinical_hypotheses', kind: 'text', health: true },
       { key: 'examination', label: 'Examen clinique', sql: 'consultations.examination', kind: 'text', health: true },
+      { key: 'treatment', label: 'Traitement', sql: 'consultations.treatment', kind: 'text', health: true },
+      { key: 'pain_map', label: 'Carte des douleurs', sql: 'consultations.pain_map', kind: 'pain_map', health: true },
+      { key: 'evolution', label: 'Évolution', sql: "CASE WHEN json_valid(consultations.visit_context) THEN json_extract(consultations.visit_context, '$.evolution') END", kind: 'text', health: true },
+      { key: 'objective', label: 'Objectif de séance', sql: "CASE WHEN json_valid(consultations.visit_context) THEN json_extract(consultations.visit_context, '$.objective') END", kind: 'text', health: true },
+      { key: 'summary', label: 'Synthèse de séance', sql: "CASE WHEN json_valid(consultations.visit_context) THEN json_extract(consultations.visit_context, '$.summary') END", kind: 'text', health: true },
       { key: 'advice', label: 'Conseils', sql: 'consultations.advice', kind: 'text', health: true },
       { key: 'follow_up_7d', label: 'Suivi J+7 activé', sql: 'consultations.follow_up_7d', kind: 'boolean' },
       { key: 'invoice_number', label: 'Numéro de facture', sql: '(SELECT i.invoice_number FROM invoices i WHERE i.consultation_id = consultations.id)', kind: 'text' },

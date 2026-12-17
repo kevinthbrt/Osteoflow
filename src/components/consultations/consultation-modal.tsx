@@ -1,5 +1,6 @@
 'use client'
 
+import { examAndTreatment } from '@/lib/consultations/clinical-note'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/db/client'
@@ -29,6 +30,7 @@ import {
 } from 'lucide-react'
 import { formatDateTime, formatCurrency } from '@/lib/utils'
 import { invoiceStatusLabels } from '@/lib/validations/invoice'
+import { ConsultationExtras } from '@/components/consultations/consultation-extras'
 import { MarkdownText } from '@/components/ui/markdown-text'
 import { AnamnesisDisplay } from '@/components/consultations/anamnesis-display'
 import { HypothesesDisplay } from '@/components/consultations/hypotheses-display'
@@ -151,7 +153,7 @@ export function ConsultationModal({ consultationId, onClose, onOpenInvoice }: Pr
                 </Card>
 
                 {/* Clinical content */}
-                {(consultation.anamnesis || consultation.examination || consultation.advice || consultation.clinical_hypotheses) && (
+                {(consultation.anamnesis || consultation.anamnesis_sections || consultation.examination || consultation.advice || consultation.clinical_hypotheses || consultation.treatment || consultation.visit_context || consultation.pain_map) && (
                   <Card>
                     <CardHeader className="pb-2">
                       <CardTitle className="text-sm">Contenu clinique</CardTitle>
@@ -178,10 +180,11 @@ export function ConsultationModal({ consultationId, onClose, onOpenInvoice }: Pr
                       {consultation.examination && (
                         <div>
                           {(consultation.anamnesis || consultation.clinical_hypotheses) && <Separator className="mb-4" />}
-                          <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1.5">Examen clinique et manipulations</h4>
+                          <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1.5">Examen clinique</h4>
                           <MarkdownText text={consultation.examination} />
                         </div>
                       )}
+                      <ConsultationExtras consultation={consultation} />
                       {consultation.advice && (
                         <div>
                           {(consultation.anamnesis || consultation.clinical_hypotheses || consultation.examination) && <Separator className="mb-4" />}
@@ -202,7 +205,7 @@ export function ConsultationModal({ consultationId, onClose, onOpenInvoice }: Pr
                     consultationData={{
                       reason: consultation.reason,
                       anamnesis: consultation.anamnesis,
-                      examination: consultation.examination,
+                      examination: examAndTreatment(consultation.examination, consultation.treatment),
                     }}
                   />
                 )}

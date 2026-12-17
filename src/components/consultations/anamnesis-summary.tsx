@@ -22,7 +22,8 @@ export function AnamnesisSummary({ reason, sections, sentence }: AnamnesisSummar
   const summary = useMemo(() => buildAnamnesisSummary(sections, reason), [sections, reason])
   const { redFlags, redFlagHints, keyFacts, groups, notAddressed } = summary
 
-  const phrase = sentence?.trim()
+  const phrase = redFlags.status !== 'clear' && /(?:sans|aucun|absence de) (?:drapeau|signe d['’]alarme|red flag)/i.test(sentence || '')
+    ? undefined : sentence?.trim()
 
   return (
     <div className="space-y-2.5 text-sm">
@@ -38,7 +39,7 @@ export function AnamnesisSummary({ reason, sections, sentence }: AnamnesisSummar
       )}
 
       {/* Drapeaux rouges : toujours en premier */}
-      {redFlags.status === 'present' ? (
+      {redFlags.items.length > 0 ? (
         <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 dark:border-red-800 dark:bg-red-950/30">
           <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-red-700 dark:text-red-300">
             <AlertTriangle className="h-3.5 w-3.5" />
@@ -53,9 +54,9 @@ export function AnamnesisSummary({ reason, sections, sentence }: AnamnesisSummar
       ) : redFlags.status === 'clear' ? (
         <div className="flex items-center gap-1.5 rounded-lg border border-green-200 bg-green-50/60 px-3 py-1.5 text-xs font-medium text-green-700 dark:border-green-800 dark:bg-green-950/20 dark:text-green-300">
           <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-          Aucun drapeau rouge identifié
+          Dépistage vérifié par le praticien, aucun signe signalé
         </div>
-      ) : (
+      ) : redFlagHints.length ? null : (
         <div className="flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-1.5 text-xs font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
           <CircleHelp className="h-3.5 w-3.5 shrink-0" />
           Dépistage des drapeaux rouges non renseigné
@@ -84,9 +85,9 @@ export function AnamnesisSummary({ reason, sections, sentence }: AnamnesisSummar
           )}
           {keyFacts.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
-              {keyFacts.map((fact) => (
+              {keyFacts.map((fact, i) => (
                 <span
-                  key={fact.label}
+                  key={i}
                   className="inline-flex max-w-full items-baseline gap-1 rounded-md border border-sky-200 bg-sky-50/60 px-2 py-0.5 text-xs dark:border-sky-800 dark:bg-sky-950/20"
                 >
                   <span className="text-sky-600 dark:text-sky-400">{fact.label}</span>

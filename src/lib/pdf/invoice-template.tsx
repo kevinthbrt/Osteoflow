@@ -1,3 +1,4 @@
+import { invoiceBalance } from '@/lib/consultations/finalization'
 import { isValidElement } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import type { Invoice, Patient, Practitioner, Consultation, Payment } from '@/types/database'
@@ -109,7 +110,8 @@ export function buildInvoicePDFData({
     (consultation as Consultation & { session_type?: { name?: string | null } })?.session_type?.name
   ) || 'Type de séance'
   const paymentMethod = payment ? normalizeText(payment.method) : ''
-  const method = paymentMethodLabels[paymentMethod] || 'Comptant'
+  const { remaining } = invoiceBalance(invoice.amount, payments || [])
+  const method = !payment ? 'Non réglée' : payments.length > 1 ? 'Plusieurs règlements' : paymentMethodLabels[paymentMethod] || 'Autre'
   const invoiceNumber = normalizeText(invoice?.invoice_number)
   const practStatus = normalizeText(practitioner?.status)
   const practProfession = (practitioner as Record<string, unknown>)?.profession as string | null | undefined
@@ -188,8 +190,8 @@ export function buildInvoicePDFData({
     taxLabel,
     showLatePaymentMentions: country !== 'QC',
     paymentMethod: normalizeText(method),
-    paymentType: 'Comptant',
-    paymentDate: normalizeText(payment ? formatDatePDF(payment.payment_date) : formatDatePDF(invoiceDateStr)),
+    paymentType: remaining > 0 ? 'Solde dû ' + formatAmountPDF(remaining, country) : 'Comptant',
+    paymentDate: normalizeText(payment ? formatDatePDF(invoice.paid_at || payment.payment_date) : ''),
     invoiceDate: normalizeText(formatDatePDF(invoiceDateStr)),
     stampUrl: normalizeText(stampUrl),
   }

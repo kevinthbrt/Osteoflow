@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/db/client'
 import { paymentMethodLabels } from '@/lib/validations/invoice'
+import { invoiceBalance } from '@/lib/consultations/finalization'
 import { toLocalDateOnly } from '@/lib/utils'
 import { getCurrencySymbol } from '@/lib/utils/currency'
 import { useToast } from '@/hooks/use-toast'
@@ -73,6 +74,8 @@ export function ConsultationPaymentEditor({
       )
     )
   }
+
+  const outstanding = invoiceAmount !== undefined && invoiceBalance(invoiceAmount, entries).remaining > 0
 
   const handleSaveAmount = async () => {
     if (!invoiceId) return
@@ -236,7 +239,8 @@ export function ConsultationPaymentEditor({
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {invoiceId && (
+        {outstanding && <p className="text-sm">Ouvrez la facture complète pour encaisser le solde.</p>}
+        {invoiceId && !outstanding && (
           <div className="space-y-2 rounded-lg border p-3">
             <Label className="flex items-center gap-1.5">
               <Pencil className="h-3 w-3 text-primary" />

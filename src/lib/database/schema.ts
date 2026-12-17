@@ -93,6 +93,9 @@ CREATE TABLE IF NOT EXISTS consultations (
   anamnesis_summary TEXT,
   clinical_hypotheses TEXT,
   examination TEXT,
+  treatment TEXT,
+  pain_map TEXT,
+  visit_context TEXT,
   advice TEXT,
   follow_up_7d INTEGER DEFAULT 0,
   follow_up_sent_at TEXT,
@@ -501,6 +504,13 @@ export function runMigrations(db: { exec: (sql: string) => void; pragma: (sql: s
   // pour réaffichage sur les consultations passées.
   if (!consultCols.some((c) => c.name === 'clinical_hypotheses')) {
     db.exec('ALTER TABLE consultations ADD COLUMN clinical_hypotheses TEXT;')
+  }
+
+  // Ne pas répartir automatiquement les anciennes notes mixtes entre examen et traitement.
+  for (const column of ['treatment', 'pain_map', 'visit_context']) {
+    if (!consultCols.some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE consultations ADD COLUMN ${column} TEXT;`)
+    }
   }
 
   // Add status to practitioners

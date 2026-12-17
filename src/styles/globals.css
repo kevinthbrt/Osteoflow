@@ -610,3 +610,37 @@ html[data-focus-mode] [data-app-shell] {
   .noel-boule,
   .noel-etoile { animation: none; }
 }
+
+/* La largeur utile change avec le volet de navigation et le mode plein écran. */
+.consultation-workspace { container-type: inline-size; }
+.visit-layout {
+  display: grid;
+  gap: 1rem;
+  grid-template-areas: "note" "map" "files";
+  grid-template-columns: minmax(0, 1fr);
+}
+.visit-note { grid-area: note; }
+.visit-map { grid-area: map; }
+.visit-files { grid-area: files; }
+@container (min-width: 720px) {
+  .visit-layout {
+    grid-template-areas: "note map" "note files";
+    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr) 284px;
+  }
+  .visit-layout .visit-map-link { display: none; }
+}
+@container (min-width: 1060px) {
+  .visit-layout {
+    grid-template-areas: "files note map";
+    grid-template-rows: auto;
+    grid-template-columns: minmax(235px, 22%) minmax(0, 1fr) minmax(295px, 26%);
+  }
+  .visit-map {
+    position: sticky;
+    align-self: start;
+    top: calc(5rem + var(--app-tabs-h, 0px));
+    max-height: calc(100dvh - 6rem - var(--app-tabs-h, 0px));
+    overflow: auto;
+  }
+}

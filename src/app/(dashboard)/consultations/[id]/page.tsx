@@ -1,3 +1,4 @@
+import { examAndTreatment } from '@/lib/consultations/clinical-note'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/db/server'
@@ -8,6 +9,7 @@ import { Separator } from '@/components/ui/separator'
 import { ArrowLeft, Edit, User, FileText, Clock, CheckCircle, AlertCircle, Paperclip, Image as ImageIcon, ClipboardList, Gauge, TrendingDown, Activity } from 'lucide-react'
 import { formatDateTime, formatCurrency } from '@/lib/utils'
 import { invoiceStatusLabels } from '@/lib/validations/invoice'
+import { ConsultationExtras } from '@/components/consultations/consultation-extras'
 import { MarkdownText } from '@/components/ui/markdown-text'
 import { AnamnesisDisplay } from '@/components/consultations/anamnesis-display'
 import { HypothesesDisplay } from '@/components/consultations/hypotheses-display'
@@ -167,11 +169,12 @@ export default async function ConsultationPage({ params }: ConsultationPageProps
                 <div>
                   <Separator className="my-4" />
                   <h4 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-2">
-                    Examen clinique et manipulations
+                    Examen clinique
                   </h4>
                   <MarkdownText text={consultation.examination} />
                 </div>
               )}
+              <ConsultationExtras consultation={consultation} />
               {consultation.advice && (
                 <div>
                   <Separator className="my-4" />
@@ -181,7 +184,7 @@ export default async function ConsultationPage({ params }: ConsultationPageProps
                   <MarkdownText text={consultation.advice} />
                 </div>
               )}
-              {!consultation.anamnesis && !consultation.examination && !consultation.advice && !consultation.clinical_hypotheses && (
+              {!consultation.anamnesis && !consultation.anamnesis_sections && !consultation.examination && !consultation.advice && !consultation.clinical_hypotheses && !consultation.treatment && !consultation.visit_context && !consultation.pain_map && (
                 <p className="text-sm text-muted-foreground italic">
                   Aucun contenu clinique renseigné
                 </p>
@@ -198,7 +201,7 @@ export default async function ConsultationPage({ params }: ConsultationPageProps
               consultationData={{
                 reason: consultation.reason,
                 anamnesis: consultation.anamnesis,
-                examination: consultation.examination,
+                examination: examAndTreatment(consultation.examination, consultation.treatment),
               }}
             />
           )}

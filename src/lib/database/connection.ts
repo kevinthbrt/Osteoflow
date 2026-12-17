@@ -24,7 +24,8 @@ let db: BetterSqlite3.Database | null = null
  * Get the default app data directory (platform-specific).
  */
 export function getAppDataDir(): string {
-  const appName = 'Osteoflow'
+  const trial = process.env.NODE_ENV === 'development' && process.env.OSTEOFLOW_TRIAL === '1'
+  const appName = trial ? 'Osteoflow-Essai' : 'Osteoflow'
   if (process.platform === 'win32') {
     return path.join(process.env.APPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Roaming'), appName)
   } else if (process.platform === 'darwin') {

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -13,14 +13,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -32,10 +24,8 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
-import { Loader2, Plus, Trash2, Stethoscope, CreditCard, CalendarCheck, Clock, Eye, Pencil, Paperclip, Upload, FileText, Image, X, MapPin, GitBranch, Dumbbell, Sparkles, Brain, Activity, Lightbulb, Mail, Printer, Download, ArrowLeft, ArrowRight, CalendarClock, HeartPulse, Smartphone } from 'lucide-react'
-import { generateInvoiceNumber, formatDateTime, formatDate, calculateAge, toLocalDateOnly, cn } from '@/lib/utils'
-import { getCurrencySymbol } from '@/lib/utils/currency'
-import { paymentMethodLabels } from '@/lib/validations/invoice'
+import { Loader2, Trash2, Stethoscope, CalendarCheck, Eye, Pencil, Paperclip, Upload, FileText, Image, X, MapPin, Dumbbell, Sparkles, Brain, Activity, Lightbulb, Smartphone } from 'lucide-react'
+import { formatDateTime, formatDate, calculateAge, toLocalDateOnly, cn } from '@/lib/utils'
 import { MedicalHistorySectionWrapper } from '@/components/patients/medical-history-section-wrapper'
 import { EditPatientModal } from '@/components/patients/edit-patient-modal'
 import { TopographyPanel } from '@/components/consultations/topography-panel'
@@ -47,7 +37,7 @@ import { AnamnesisDisplay } from '@/components/consultations/anamnesis-display'
 import { AnamnesisSummary, AnamnesisViewToggle } from '@/components/consultations/anamnesis-summary'
 import { useAnamnesisViewMode } from '@/hooks/use-anamnesis-view-mode'
 import { HypothesesDisplay } from '@/components/consultations/hypotheses-display'
-import { sectionsToMarkdown } from '@/lib/anamnesis'
+import { resetRedFlagConfirmation, sectionsToMarkdown } from '@/lib/anamnesis'
 import { HypothesesCard, type HypothesesState } from '@/components/consultations/hypotheses-card'
 import { applyHypothesisTestsToText, type HypothesesPayload, type TestResult } from '@/lib/hypotheses'
 import { MarkdownField } from '@/components/ui/markdown-field'
@@ -67,9 +57,21 @@ import {
   POST_SESSION_ADVICE_OPTIONS,
   ADVICE_CATEGORY_LABELS,
   DEFAULT_ADVICE_IDS,
-  type AdviceCategory,
 } from '@/lib/consultations/post-session-advice-options'
 import type { Patient, Consultation, Practitioner, SessionType, MedicalHistoryEntry, ConsultationAttachment, MedicalHistoryType } from '@/types/database'
+import { PainMap } from './pain-map'
+import { ConsultationExtras } from './consultation-extras'
+import { DictationReview } from './dictation-review'
+import { VisitOverview } from './visit-overview'
+import { FinalizeBilling } from './finalize-billing'
+import { describePainMark, parsePainMarks } from '@/lib/consultations/pain-map'
+import { parseVisitContext, type VisitContext } from '@/lib/consultations/visit-context'
+import { examAndTreatment, mergeNote, visitSummary, type Dictation } from '@/lib/consultations/clinical-note'
+import { clearRecorderDraft } from '@/lib/consultations/recorder-draft'
+import {
+  invoiceBalance, followUpAction, followUpDate, followUpDelay,
+  type Delivery, type PaymentEntry, type FollowUpTask,
+} from '@/lib/consultations/finalization'
 import { localApiHeaders } from '@/lib/local-api-token'
 
 interface ConsultationFormProps {
@@ -81,13 +83,9 @@ interface ConsultationFormProps {
   pastConsultations?: Consultation[]
 }
 
-interface PaymentEntry {
-  id: string
-  amount: number
-  method: 'card' | 'cash' | 'check' | 'transfer' | 'other'
-  check_number?: string
-  notes?: string
-}
+const tabs = [
+  ['anamnese', 'Anamnèse'], ['examen', 'Examen'], ['traitement', 'Traitement'], ['conseils', 'Conseils'],
+] as const
 
 /** Initiales du patient pour l'avatar (ex. « Jean Dupont » → « JD »). */
 function getInitials(firstName?: string | null, lastName?: string | null): string {
@@ -130,7 +128,11 @@ const SECTION_TONES = {
 /** Cartes de la page : la carte par défaut suffit (surface nette, bordure fine). */
 const CARD_TINT = ''
 
-export function ConsultationForm({
+export function ConsultationForm(props: ConsultationFormProps) {
+  return <VisitForm key={[props.practitioner.id, props.patient.id, props.consultation?.id].join('/')} {...props} />
+}
+
+function VisitForm({
   patient,
   practitioner,
   consultation,
@@ -142,7 +144,7 @@ export function ConsultationForm({
   const [showEditPatient, setShowEditPatient] = useState(false)
   const [currentPatient, setCurrentPatient] = useState<Patient>(patient)
   const [viewingConsultation, setViewingConsultation] = useState<Consultation | null>(null)
-  const [createInvoice, setCreateInvoice] = useState(mode === 'create')
+
   const [sessionTypes, setSessionTypes] = useState<SessionType[]>([])
   const [payments, setPayments] = useState<PaymentEntry[]>([
     { id: crypto.randomUUID(), amount: practitioner.default_rate, method: 'card' },
@@ -178,19 +180,31 @@ export function ConsultationForm({
   const [showTestsSuggestions, setShowTestsSuggestions] = useState(false)
   const [showOrthoTestsPicker, setShowOrthoTestsPicker] = useState(false)
   const [showFinalizeModal, setShowFinalizeModal] = useState(false)
-  // "Finaliser la consultation" wizard (create mode only) — one deliberate
-  // step at a time so nothing gets skipped: facturation, envoi de la
-  // facture, conseils post-séance, suivi J+X, relance à venir.
-  const [finalizeStepId, setFinalizeStepId] = useState<
-    'invoice' | 'delivery' | 'advice' | 'followup' | 'relaunch'
-  >('invoice')
-  const [invoiceDeliveryChoice, setInvoiceDeliveryChoice] = useState<
-    'email' | 'print' | 'download' | 'skip'
-  >('email')
-  // undefined = practitioner hasn't touched this step (leave any existing
-  // schedule untouched) ; null = explicitly "no relaunch" (clears it) ;
-  // 3/6/12 = schedule a relaunch that many months out.
-  const [scheduledRelaunchMonths, setScheduledRelaunchMonths] = useState<number | null | undefined>(undefined)
+  const [invoiceDeliveryChoice, setInvoiceDeliveryChoice] = useState<Delivery>(
+    (currentPatient.preferred_invoice_delivery as Delivery) || (currentPatient.email ? 'email' : 'print')
+  )
+  const [activeSection, setActiveSection] = useState<typeof tabs[number][0]>('anamnese')
+  const [proposal, setProposal] = useState<Dictation | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState<boolean | null>(null)
+  const [dictationId, setDictationId] = useState<string>(() => crypto.randomUUID())
+  const dictationRef = useRef(dictationId)
+  const [restoreFailed, setRestoreFailed] = useState(false)
+  const [recorderKey, setRecorderKey] = useState(0)
+  const [elapsed, setElapsed] = useState<number | null>(null)
+  const sessionId = useRef(consultation?.id || crypto.randomUUID())
+  const [draftReady, setDraftReady] = useState(mode === 'edit')
+  const readyRef = useRef(draftReady)
+  const hasVoice = useRef(false)
+  const [tasks, setTasks] = useState<FollowUpTask[]>([])
+  const [followUpChanged, setFollowUpChanged] = useState(false)
+  const [tasksReady, setTasksReady] = useState(mode === 'create')
+  const pendingTask = tasks.find(t => t.status === 'pending')
+  const alreadySent = tasks.some(t => t.status === 'completed')
+  const [scheduledRelaunchMonths, setScheduledRelaunchMonths] = useState<number | null>(null)
+  const choices = { followUpDays, invoiceDeliveryChoice, sendPostSessionAdvice, selectedAdviceIds, scheduledRelaunchMonths }
+  const choicesRef = useRef(choices)
+  choicesRef.current = choices
   const [anamnesisCardSections, setAnamnesisCardSections] = useState<AnamnesisSection[] | null>(() => {
     if (consultation?.anamnesis_sections) {
       try {
@@ -200,7 +214,6 @@ export function ConsultationForm({
     }
     return null
   })
-  const [anamnesisCardReason, setAnamnesisCardReason] = useState<string | undefined>(consultation?.reason || undefined)
   // Vue Détaillé / Synthèse choisie par le praticien (mémorisée sur le poste).
   const [anamnesisViewMode, setAnamnesisViewMode] = useAnamnesisViewMode()
   const anamnesisCardSectionsRef = useRef(anamnesisCardSections)
@@ -237,6 +250,7 @@ export function ConsultationForm({
   // @ec inline dropdown
   const [ecMentionRegion, setEcMentionRegion] = useState<string | null>(null)
   const [orthoTests, setOrthoTests] = useState<{ id: string; name: string; region: string | null; indications: string | null }[]>([])
+  const treatmentRef = useRef<HTMLTextAreaElement | null>(null)
   const examinationRef = useRef<HTMLTextAreaElement | null>(null)
 
   const now = new Date()
@@ -255,6 +269,7 @@ export function ConsultationForm({
   const {
     register,
     handleSubmit,
+    trigger,
     watch,
     setValue,
     getValues,
@@ -268,21 +283,64 @@ export function ConsultationForm({
       reason: consultation?.reason || '',
       anamnesis: consultation?.anamnesis || '',
       examination: consultation?.examination || '',
+      treatment: consultation?.treatment || '',
+      pain_map: consultation?.pain_map || null,
+      visit_context: consultation?.visit_context || null,
       advice: consultation?.advice || '',
       follow_up_7d: consultation?.follow_up_7d || false,
       create_invoice: mode === 'create',
-      invoice_amount: practitioner.default_rate,
+      invoice_amount: practitioner.default_rate || undefined,
     },
   })
 
   const followUp7d = watch('follow_up_7d')
   const selectedSessionTypeId = watch('session_type_id')
-  const effectiveEmail = contactEmail.trim() || currentPatient.email || ''
-  const shouldCollectEmail =
-    !currentPatient.email &&
-    (followUp7d || sendPostSessionAdvice || (mode === 'create' && createInvoice))
+  const createInvoice = watch('create_invoice')
+  const fee = watch('invoice_amount') || 0
+  const balance = invoiceBalance(fee, payments)
+  const effectiveEmail = currentPatient.email || contactEmail.trim()
+  const sendInvoice = createInvoice && balance.status === 'paid' && invoiceDeliveryChoice === 'email'
+  const needsEmail = sendInvoice || sendPostSessionAdvice || (followUp7d && (mode === 'create' || followUpChanged))
+  const validDelay = Number.isInteger(followUpDays) && followUpDays >= 1 && followUpDays <= 365
+  const dateTime = watch('date_time')
+  const rawContext = watch('visit_context')
+  const rawMap = watch('pain_map')
+  const marks = useMemo(() => parsePainMarks(rawMap), [rawMap])
+  const storedContext = useMemo(() => parseVisitContext(rawContext), [rawContext])
+  const previous = useMemo(() => {
+    const earlier = (pastConsultations ?? []).filter(c =>
+      c.id !== consultation?.id && c.patient_id === patient.id && new Date(c.date_time) < new Date(dateTime))
+    return earlier.find(c => c.id === storedContext?.previousId) ??
+      earlier.sort((a, b) => Date.parse(b.date_time) - Date.parse(a.date_time))[0]
+  }, [pastConsultations, consultation?.id, patient.id, dateTime, storedContext?.previousId])
+  const context: VisitContext = storedContext ?? { kind: previous ? 'followup' : 'initial' }
+  const updateContext = (changes: Partial<VisitContext>) =>
+    setValue('visit_context', JSON.stringify({ ...context, ...changes }), { shouldDirty: true })
+  const previousMap = useMemo(() => context.kind === 'followup' ? parsePainMarks(previous?.pain_map) : [],
+    [context.kind, previous?.pain_map])
+  const annotations = useMemo(() => marks.map(mark => ({
+    text: describePainMark(mark),
+    at: mark.dictationId === dictationId ? mark.at : null,
+  })), [marks, dictationId])
 
-  const totalPayments = payments.reduce((sum, p) => sum + p.amount, 0)
+  useEffect(() => {
+    if (!consultation) return
+    let cancelled = false
+    db.from('scheduled_tasks').select('id, scheduled_for, status')
+      .eq('consultation_id', consultation.id).eq('type', 'follow_up_email')
+      .then(({ data, error }: { data: FollowUpTask[] | null; error: unknown }) => {
+        if (cancelled || error || !data) return
+        const rows = data as FollowUpTask[]
+        setTasks(rows)
+        const task = rows.find(t => t.status === 'pending')
+        if (task) {
+          setFollowUpDays(followUpDelay(consultation.date_time, task.scheduled_for))
+          setValue('follow_up_7d', true)
+        }
+        setTasksReady(true)
+      })
+    return () => { cancelled = true }
+  }, [db, consultation, setValue])
 
   useEffect(() => {
     async function loadSessionTypes() {
@@ -327,7 +385,11 @@ export function ConsultationForm({
   useEffect(() => {
     const errorKeys = Object.keys(errors)
     if (errorKeys.length === 0) return
-    const consultationFields = ['date_time', 'reason', 'anamnesis', 'examination', 'advice']
+    const consultationFields = ['date_time', 'reason', 'anamnesis', 'examination', 'treatment', 'advice']
+    if (errors.examination) setActiveSection('examen')
+    else if (errors.treatment) setActiveSection('traitement')
+    else if (errors.advice) setActiveSection('conseils')
+    else if (errors.anamnesis) setActiveSection('anamnese')
     if (errorKeys.some((k) => consultationFields.includes(k))) {
       document.getElementById('sec-infos')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     }
@@ -340,7 +402,7 @@ export function ConsultationForm({
       ta.style.height = 'auto'
       ta.style.height = `${ta.scrollHeight}px`
     })
-  }, [])
+  }, [activeSection, draftReady])
 
   useEffect(() => { paymentsRef.current = payments }, [payments])
   useEffect(() => { pendingFilesRef.current = pendingFiles }, [pendingFiles])
@@ -366,42 +428,40 @@ export function ConsultationForm({
     if (next !== current) setValue('examination', next, { shouldDirty: true })
   }, [hypotheses, getValues, setValue])
 
-  // Reset the finalize wizard to its first step each time it opens, and
-  // default the invoice delivery choice to whatever this patient chose last
-  // time (falls back to email if they have one, print otherwise).
-  useEffect(() => {
-    if (showFinalizeModal) {
-      setFinalizeStepId('invoice')
-      const remembered = (currentPatient as unknown as { preferred_invoice_delivery?: string | null }).preferred_invoice_delivery
-      setInvoiceDeliveryChoice(
-        (remembered as 'email' | 'print' | 'download' | 'skip' | undefined) || (currentPatient.email ? 'email' : 'print')
-      )
-      setScheduledRelaunchMonths(undefined)
-      setSelectedAdviceIds(DEFAULT_ADVICE_IDS)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showFinalizeModal])
-
   // Envoi du brouillon, avec son état affiché dans la barre de séance
   const [draftStatus, setDraftStatus] = useState<DraftStatus>({ state: 'idle' })
+  // Sérialiser les écritures empêche un ancien enregistrement de recréer un brouillon validé.
+  const existingDraft = useRef(false)
+  const saving = useRef(Promise.resolve(true))
   const postDraft = useCallback(() => {
+    if (!readyRef.current || submittedRef.current) return saving.current
     const values = getValues()
+    if (!hasVoice.current && !pendingFilesRef.current.length && !values.reason && !values.anamnesis &&
+        !values.examination && !values.treatment && !values.advice && !values.pain_map &&
+        !values.visit_context && !existingDraft.current) return saving.current
+    existingDraft.current = true
+    const body = JSON.stringify({
+      ...values, ...choicesRef.current, dictation_id: dictationRef.current, session_id: sessionId.current, has_voice: hasVoice.current, payments: paymentsRef.current,
+      anamnesis_sections: anamnesisCardSectionsRef.current ? JSON.stringify(anamnesisCardSectionsRef.current) : undefined,
+      anamnesis_summary: anamnesisSummaryTextRef.current ?? undefined,
+      clinical_hypotheses: hypothesesRef.current ? JSON.stringify({ payload: hypothesesRef.current, state: hypothesesStateRef.current }) : undefined,
+      pending_attachments: pendingFilesRef.current.length,
+    })
     setDraftStatus({ state: 'saving' })
-    return fetch('/api/consultation/draft', {
+    saving.current = saving.current.then(() => fetch('/api/consultation/draft', {
       method: 'POST',
       // La requête doit aboutir même si la page change juste après
-      keepalive: true,
+      keepalive: new Blob([body]).size < 64000,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...values, payments: paymentsRef.current, anamnesis_sections: anamnesisCardSectionsRef.current ? JSON.stringify(anamnesisCardSectionsRef.current) : undefined, anamnesis_summary: anamnesisSummaryTextRef.current ?? undefined, clinical_hypotheses: hypothesesRef.current ? JSON.stringify({ payload: hypothesesRef.current, state: hypothesesStateRef.current }) : undefined, pending_attachments: pendingFilesRef.current.length }),
+      body,
+    }).then(response => response.ok).catch(() => false))
+    const request = saving.current
+    return request.then(ok => {
+      if (!submittedRef.current && request === saving.current) {
+        setDraftStatus(ok ? { state: 'saved', at: Date.now() } : { state: 'error' })
+      }
+      return ok
     })
-      .then((response) => {
-        // Validée entre-temps : la barre n'a plus rien à signaler.
-        if (submittedRef.current) return
-        setDraftStatus(response.ok ? { state: 'saved', at: Date.now() } : { state: 'error' })
-      })
-      .catch(() => {
-        if (!submittedRef.current) setDraftStatus({ state: 'error' })
-      })
   }, [getValues])
 
   // Quitter la séance (changement d'onglet, retour au dossier…) : on enregistre
@@ -414,7 +474,8 @@ export function ConsultationForm({
     return () => {
       if (submittedRef.current) return
       const values = getValues()
-      const hasContent = [values.reason, values.anamnesis, values.examination, values.advice]
+      const hasContent = hasVoice.current || [values.reason, values.anamnesis, values.examination, values.advice,
+        values.treatment, values.pain_map, values.visit_context]
         .some((value) => typeof value === 'string' && value.trim().length > 0)
       if (hasContent) postDraftRef.current()
     }
@@ -426,6 +487,14 @@ export function ConsultationForm({
     if (mode !== 'create' || submittedRef.current) return
     postDraft()
   }, [mode, postDraft])
+
+  useEffect(() => {
+    if (pending === null) return
+    const hasAudioOrText = busy || pending || !!proposal
+    if (hasVoice.current === hasAudioOrText) return
+    hasVoice.current = hasAudioOrText
+    saveDraftNow()
+  }, [busy, pending, proposal, saveDraftNow])
 
   // Auto-save draft every 30s + restore on unlock (create mode only)
   useEffect(() => {
@@ -440,13 +509,38 @@ export function ConsultationForm({
 
     // Restauration — via clic "Reprendre" sur le banner OU automatiquement
     // si un brouillon pour ce patient existe (ex: app rechargée après veille).
+    let cancelled = false
     const shouldRestore = sessionStorage.getItem('restore_consultation_draft')
     const restoreFromDraft = (auto = false) => {
       fetch(`/api/consultation/draft?patientId=${encodeURIComponent(currentPatient.id)}`)
-        .then((r) => r.json())
+        .then(r => {
+          if (!r.ok) throw new Error()
+          return r.json()
+        })
         .then(({ draft }) => {
-          if (!draft) return
+          if (cancelled || !draft) return
           if (draft.patient_id !== currentPatient.id) return
+          existingDraft.current = true
+          hasVoice.current = !!draft.has_voice
+          if (typeof draft.dictation_id === 'string') {
+            dictationRef.current = draft.dictation_id
+            setDictationId(draft.dictation_id)
+          }
+          if (typeof draft.session_id === 'string' && draft.session_id) sessionId.current = draft.session_id
+          if (draft.treatment) setValue('treatment', draft.treatment)
+          if (draft.pain_map) setValue('pain_map', draft.pain_map)
+          if (draft.visit_context) setValue('visit_context', draft.visit_context)
+          if (draft.session_type_id) setValue('session_type_id', draft.session_type_id)
+          if (draft.invoice_amount) setValue('invoice_amount', draft.invoice_amount)
+          if (typeof draft.create_invoice === 'boolean') {
+            setValue('create_invoice', draft.create_invoice)
+          }
+          if (Number.isInteger(draft.followUpDays)) setFollowUpDays(draft.followUpDays)
+          if (draft.invoiceDeliveryChoice) setInvoiceDeliveryChoice(draft.invoiceDeliveryChoice)
+          if (draft.scheduledRelaunchMonths !== undefined) setScheduledRelaunchMonths(draft.scheduledRelaunchMonths)
+          if (Array.isArray(draft.selectedAdviceIds)) setSelectedAdviceIds(draft.selectedAdviceIds)
+          if (draft.sendPostSessionAdvice) setSendPostSessionAdvice(true)
+          if (draft.follow_up_7d) setValue('follow_up_7d', true)
           if (draft.reason) setValue('reason', draft.reason)
           if (draft.anamnesis) setValue('anamnesis', draft.anamnesis)
           if (draft.examination) setValue('examination', draft.examination)
@@ -458,7 +552,6 @@ export function ConsultationForm({
               const sections = JSON.parse(draft.anamnesis_sections)
               if (Array.isArray(sections) && sections.length > 0) {
                 setAnamnesisCardSections(sections)
-                if (draft.reason) setAnamnesisCardReason(draft.reason)
               }
             } catch { /* ignore malformed sections */ }
           }
@@ -478,7 +571,14 @@ export function ConsultationForm({
           void restoreDraftFiles()
           if (!auto) toast({ title: 'Brouillon restauré', description: 'La consultation a été restaurée depuis votre dernière session.' })
         })
-        .catch(() => {})
+        .then(() => {
+          if (cancelled) return
+          readyRef.current = true
+          setDraftReady(true)
+        })
+        .catch(() => {
+          if (!cancelled) setRestoreFailed(true)
+        })
     }
 
     if (shouldRestore) {
@@ -492,6 +592,7 @@ export function ConsultationForm({
     const interval = setInterval(saveDraft, 30 * 1000)
 
     return () => {
+      cancelled = true
       clearInterval(interval)
       window.removeEventListener('myosteoflow:before-lock', saveDraft)
     }
@@ -521,39 +622,18 @@ export function ConsultationForm({
     target.style.height = `${target.scrollHeight}px`
   }
 
-  const addPayment = () => {
-    setPayments([
-      ...payments,
-      { id: crypto.randomUUID(), amount: 0, method: 'cash' },
-    ])
-  }
-
-  const removePayment = (id: string) => {
-    if (payments.length > 1) {
-      setPayments(payments.filter((p) => p.id !== id))
+  const changeFee = (next: number) => {
+    setValue('invoice_amount', next || undefined)
+    if (payments.length === 1 && payments[0].amount === fee) {
+      setPayments([{ ...payments[0], amount: next }])
     }
-  }
-
-  const updatePayment = (id: string, field: keyof PaymentEntry, value: unknown) => {
-    setPayments(
-      payments.map((p) => (p.id === id ? { ...p, [field]: value } : p))
-    )
   }
 
   const handleSessionTypeChange = (value: string) => {
     const nextValue = value === 'none' ? null : value
     setValue('session_type_id', nextValue)
-
-    if (nextValue) {
-      const selectedType = sessionTypes.find((type) => type.id === nextValue)
-      if (selectedType) {
-        setPayments((prev) => {
-          if (prev.length === 0) return prev
-          const [first, ...rest] = prev
-          return [{ ...first, amount: selectedType.price }, ...rest]
-        })
-      }
-    }
+    const type = sessionTypes.find(t => t.id === nextValue)
+    if (type) changeFee(type.price)
   }
 
   const uploadAttachments = async (consultationId: string) => {
@@ -704,11 +784,15 @@ export function ConsultationForm({
   }
 
   const onSubmit = async (data: ConsultationWithInvoiceFormData) => {
+    if (busy || pending !== false || proposal || isLoading || submittedRef.current) return
+    const visit = mode === 'edit' && !rawContext ? null : JSON.stringify({
+      ...context, previousId: context.kind === 'followup' ? previous?.id : undefined,
+    })
     setIsLoading(true)
 
     try {
       let resolvedEmail = currentPatient.email || null
-      if (!currentPatient.email && contactEmail.trim()) {
+      if (needsEmail && !currentPatient.email && contactEmail.trim()) {
         const { error: patientUpdateError } = await db
           .from('patients')
           .update({ email: contactEmail.trim() })
@@ -719,142 +803,59 @@ export function ConsultationForm({
       }
 
       if (mode === 'create') {
-        const { data: newConsultation, error: consultationError } = await db
-          .from('consultations')
-          .insert({
-            patient_id: data.patient_id,
-            date_time: data.date_time,
-            session_type_id: data.session_type_id || null,
-            reason: data.reason,
-            anamnesis: data.anamnesis || null,
+        const response = await fetch('/api/consultations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...(await localApiHeaders()) },
+          body: JSON.stringify({
+            ...data,
+            id: sessionId.current,
+            cabinet_id: practitioner.id,
+            visit_context: visit,
             anamnesis_sections: anamnesisCardSections ? JSON.stringify(anamnesisCardSections) : null,
             anamnesis_summary: anamnesisCardSections ? anamnesisSummaryText : null,
             clinical_hypotheses: hypotheses ? JSON.stringify({ payload: hypotheses, state: hypothesesState }) : null,
-            examination: data.examination || null,
-            advice: data.advice || null,
-            follow_up_7d: data.follow_up_7d,
-          })
-          .select()
-          .single()
-
-        if (consultationError) throw consultationError
-
-        if (pendingFiles.length > 0 && newConsultation) {
-          await uploadAttachments(newConsultation.id)
-        }
-
-        let invoiceId: string | null = null
-        let invoiceNumber: string | null = null
-
-        if (createInvoice && newConsultation) {
-          invoiceNumber = generateInvoiceNumber(
-            practitioner.invoice_prefix,
-            practitioner.invoice_next_number
-          )
-          const consultationDate = new Date(data.date_time)
-          const consultationDateIso = consultationDate.toISOString()
-          const consultationDateOnly = toLocalDateOnly(consultationDate)
-
-          const { data: newInvoice, error: invoiceError } = await db
-            .from('invoices')
-            .insert({
-              consultation_id: newConsultation.id,
-              invoice_number: invoiceNumber,
-              amount: totalPayments,
-              status: 'paid',
-              issued_at: consultationDateIso,
-              paid_at: consultationDateIso,
-            })
-            .select()
-            .single()
-
-          if (invoiceError) throw invoiceError
-
-          if (newInvoice) {
-            invoiceId = newInvoice.id
-
-            const paymentInserts = payments.map((p) => ({
-              invoice_id: newInvoice.id,
-              amount: p.amount,
-              method: p.method,
-              payment_date: consultationDateOnly,
-              check_number: p.method === 'check' && p.check_number ? p.check_number : null,
-              notes: p.notes || null,
-            }))
-
-            const { error: paymentsError } = await db
-              .from('payments')
-              .insert(paymentInserts)
-
-            if (paymentsError) throw paymentsError
-
-            await db
-              .from('practitioners')
-              .update({ invoice_next_number: practitioner.invoice_next_number + 1 })
-              .eq('id', practitioner.id)
-          }
-        }
-
-        if (data.follow_up_7d && newConsultation) {
-          const scheduledFor = new Date(data.date_time)
-          scheduledFor.setDate(scheduledFor.getDate() + followUpDays)
-
-          await db.from('scheduled_tasks').insert({
-            practitioner_id: practitioner.id,
-            type: 'follow_up_email',
-            consultation_id: newConsultation.id,
-            scheduled_for: scheduledFor.toISOString(),
-          })
-        }
+            follow_up_days: data.follow_up_7d ? followUpDays : undefined,
+            invoice: createInvoice ? { amount: fee, payments: payments.filter(p => p.amount > 0) } : null,
+          }),
+        })
+        if (!response.ok) throw new Error('Échec de la création de la séance')
+        const newConsultation = await response.json()
+        const { invoiceId, invoiceNumber } = newConsultation
+        if (pendingFiles.length > 0) await uploadAttachments(newConsultation.id)
 
         if (sendPostSessionAdvice && newConsultation && resolvedEmail) {
           try {
-            await fetch('/api/emails/post-session-advice', {
+            const sent = await fetch('/api/emails/post-session-advice', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ consultationId: newConsultation.id, adviceIds: selectedAdviceIds }),
             })
-          } catch (e) {
-            console.error('Error sending post-session advice:', e)
+            if (!sent.ok) throw new Error()
+          } catch {
+            toast({ variant: 'destructive', title: 'Les conseils n’ont pas pu être envoyés' })
           }
         }
 
-        // Persist wizard choices for next time: how this patient likes to
-        // receive their invoice, and whether a future relaunch was scheduled.
         const patientUpdates: Record<string, unknown> = {}
-        if (invoiceId) {
+        if (invoiceId && balance.status === 'paid') {
           patientUpdates.preferred_invoice_delivery = invoiceDeliveryChoice
         }
-        if (scheduledRelaunchMonths !== undefined) {
-          if (scheduledRelaunchMonths === null) {
-            patientUpdates.next_relaunch_due_at = null
-            patientUpdates.next_relaunch_months = null
-          } else {
-            const dueDate = new Date(data.date_time)
-            dueDate.setMonth(dueDate.getMonth() + scheduledRelaunchMonths)
-            patientUpdates.next_relaunch_due_at = dueDate.toISOString()
-            patientUpdates.next_relaunch_months = scheduledRelaunchMonths
-          }
-        } else if (newConsultation) {
-          // The practitioner didn't touch the "Relance à venir" step for this
-          // new consultation — any relaunch scheduled from a previous visit
-          // is now stale (the patient just came back on their own) and must
-          // not keep counting down to send an unwanted "come back" email.
-          patientUpdates.next_relaunch_due_at = null
-          patientUpdates.next_relaunch_months = null
-        }
-        if (Object.keys(patientUpdates).length > 0) {
-          await db.from('patients').update(patientUpdates).eq('id', currentPatient.id)
-        }
+        // Une nouvelle consultation remplace la relance de la séance précédente.
+        const dueDate = new Date(data.date_time)
+        if (scheduledRelaunchMonths) dueDate.setMonth(dueDate.getMonth() + scheduledRelaunchMonths)
+        patientUpdates.next_relaunch_due_at = scheduledRelaunchMonths ? dueDate.toISOString() : null
+        patientUpdates.next_relaunch_months = scheduledRelaunchMonths
+        const { error: preferencesError } = await db.from('patients').update(patientUpdates).eq('id', currentPatient.id)
+        if (preferencesError) toast({ variant: 'destructive', title: 'Vérifiez la relance et les préférences sur la fiche patient' })
 
         submittedRef.current = true
+        await saving.current
+        await clearRecorderDraft(currentPatient.id, sessionId.current).catch(() => {})
         try {
           await fetch(`/api/consultation/draft?patientId=${encodeURIComponent(currentPatient.id)}`, { method: 'DELETE' })
         } catch {}
 
-        // The delivery method was already decided in the wizard (step
-        // "Envoi de la facture") — act on it directly instead of asking again.
-        if (invoiceId && invoiceNumber) {
+        if (invoiceId && invoiceNumber && balance.status === 'paid') {
           try {
             if (invoiceDeliveryChoice === 'email' && resolvedEmail) {
               const emailRes = await fetch('/api/emails/invoice', {
@@ -869,6 +870,7 @@ export function ConsultationForm({
               toast({ title: 'PDF ouvert', description: 'Utilisez Ctrl/Cmd + P pour imprimer' })
             } else if (invoiceDeliveryChoice === 'download') {
               const pdfResponse = await fetch(`/api/invoices/${invoiceId}/pdf`)
+              if (!pdfResponse.ok) throw new Error('PDF indisponible')
               const pdfBlob = await pdfResponse.blob()
               const blobUrl = URL.createObjectURL(pdfBlob)
               const link = document.createElement('a')
@@ -909,6 +911,9 @@ export function ConsultationForm({
             anamnesis_summary: anamnesisCardSections ? anamnesisSummaryText : null,
             clinical_hypotheses: hypotheses ? JSON.stringify({ payload: hypotheses, state: hypothesesState }) : null,
             examination: data.examination || null,
+            treatment: data.treatment || null,
+            pain_map: data.pain_map || null,
+            visit_context: visit,
             advice: data.advice || null,
             follow_up_7d: data.follow_up_7d,
           })
@@ -951,36 +956,19 @@ export function ConsultationForm({
           }
         }
 
-        // Réconcilier la tâche de suivi (créer / mettre à jour / annuler) lors d'une édition.
-        // Sans ça, (ré)activer ou modifier le suivi sur une consultation enregistrée
-        // ne programmait aucun email.
-        await db
-          .from('scheduled_tasks')
-          .delete()
-          .eq('consultation_id', consultation.id)
-          .eq('type', 'follow_up_email')
-          .eq('status', 'pending')
-
-        if (data.follow_up_7d) {
-          // Ne pas reprogrammer si un suivi a déjà été envoyé pour cette consultation
-          const { data: alreadySent } = await db
-            .from('scheduled_tasks')
-            .select('id')
-            .eq('consultation_id', consultation.id)
-            .eq('type', 'follow_up_email')
-            .eq('status', 'completed')
-
-          if (!alreadySent || alreadySent.length === 0) {
-            const scheduledFor = new Date(data.date_time)
-            scheduledFor.setDate(scheduledFor.getDate() + followUpDays)
-            await db.from('scheduled_tasks').insert({
-              practitioner_id: practitioner.id,
-              type: 'follow_up_email',
-              consultation_id: consultation.id,
-              scheduled_for: scheduledFor.toISOString(),
-            })
-          }
+        // Une correction de la note seule ne déplace jamais un envoi déjà programmé.
+        const action = followUpAction(pendingTask, alreadySent, followUpChanged, data.follow_up_7d)
+        if (action !== 'keep') {
+          const table = db.from('scheduled_tasks')
+          const scheduled_for = followUpDate(data.date_time, followUpDays)
+          const { error } = action === 'create'
+            ? await table.insert({ practitioner_id: practitioner.id, type: 'follow_up_email', consultation_id: consultation.id, scheduled_for })
+            : action === 'cancel'
+              ? await table.delete().eq('id', pendingTask!.id).eq('status', 'pending')
+              : await table.update({ scheduled_for }).eq('id', pendingTask!.id).eq('status', 'pending')
+          if (error) throw error
         }
+        await clearRecorderDraft(currentPatient.id, sessionId.current).catch(() => {})
 
         if (pendingFiles.length > 0) {
           await uploadAttachments(consultation.id)
@@ -1008,15 +996,10 @@ export function ConsultationForm({
     }
   }
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
-    if (e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'TEXTAREA') {
-      e.preventDefault()
-    }
-  }
-
   const reason = watch('reason')
   const anamnesis = watch('anamnesis')
   const examination = watch('examination')
+  const treatment = watch('treatment')
   const advice = watch('advice')
 
   // Contexte patient transmis à l'IA (structuration + hypothèses) : démographie + ATCD.
@@ -1209,429 +1192,115 @@ export function ConsultationForm({
     </Card>
   )
 
-  // Steps shown for a new consultation — "delivery" only applies when an
-  // invoice is actually being created. Edit mode keeps the old single-screen
-  // dialog (billing/relance aren't relevant when editing a past session).
-  type FinalizeStep = 'invoice' | 'delivery' | 'advice' | 'followup' | 'relaunch'
-  const wizardSteps: FinalizeStep[] =
-    mode === 'create'
-      ? ['invoice', ...(createInvoice ? (['delivery'] as const) : []), 'advice', 'followup', 'relaunch']
-      : ['followup']
-  const currentStepIndex = Math.max(0, wizardSteps.indexOf(finalizeStepId))
-  const isFirstWizardStep = currentStepIndex === 0
-  const isLastWizardStep = currentStepIndex === wizardSteps.length - 1
-  const goToNextStep = () => {
-    if (currentStepIndex < wizardSteps.length - 1) setFinalizeStepId(wizardSteps[currentStepIndex + 1])
-  }
-  const goToPrevStep = () => {
-    if (currentStepIndex > 0) setFinalizeStepId(wizardSteps[currentStepIndex - 1])
-  }
-  const stepLabels: Record<string, string> = {
-    invoice: 'Facturation',
-    delivery: 'Envoi de la facture',
-    advice: 'Conseils post-séance',
-    followup: 'Suivi',
-    relaunch: 'Relance à venir',
+  const openFinalize = async () => {
+    if (isLoading || !draftReady) return
+    if (busy || pending !== false || proposal) {
+      setActiveSection('anamnese')
+      document.getElementById('sec-infos')?.scrollIntoView()
+      toast({ title: 'Dictée en cours', description: 'Terminez la dictée et relisez ou ignorez la proposition avant de finaliser.' })
+      return
+    }
+    if (await trigger(['reason', 'date_time', 'session_type_id', 'anamnesis', 'examination', 'treatment', 'advice'])) {
+      setShowFinalizeModal(true)
+    }
   }
 
+  const followUpInvalid = followUp7d && (mode === 'create' || followUpChanged) && !validDelay
+  const emailInvalid = needsEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(effectiveEmail)
   const finalizeModal = (
-    <Dialog open={showFinalizeModal} onOpenChange={setShowFinalizeModal}>
-      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+    <Dialog open={showFinalizeModal} onOpenChange={open => { if (!isLoading) setShowFinalizeModal(open) }}>
+      <DialogContent className="flex max-h-[92dvh] max-w-xl flex-col gap-4">
         <DialogHeader>
           <DialogTitle>Finaliser la consultation</DialogTitle>
-          <DialogDescription>{stepLabels[finalizeStepId] || 'Suivi du patient et facturation avant l’enregistrement.'}</DialogDescription>
+          <DialogDescription className="truncate">
+            {currentPatient.first_name} {currentPatient.last_name} · {reason}
+          </DialogDescription>
         </DialogHeader>
-
-        {wizardSteps.length > 1 && (
-          <div className="flex items-center gap-1.5">
-            {wizardSteps.map((step, i) => (
-              <div
-                key={step}
-                className={cn(
-                  'h-1.5 flex-1 rounded-full transition-colors',
-                  i <= currentStepIndex ? 'bg-primary' : 'bg-muted'
-                )}
-              />
-            ))}
-          </div>
-        )}
-
-        <div className="space-y-6 min-h-[220px]">
-          {shouldCollectEmail && (
-            <div className="space-y-2 p-3 rounded-lg border border-yellow-500/30 bg-yellow-500/5">
-              <Label htmlFor="contact_email">Adresse email du patient</Label>
-              <Input
-                id="contact_email"
-                type="email"
-                placeholder="email@exemple.com"
-                value={contactEmail}
-                onChange={(event) => setContactEmail(event.target.value)}
-                disabled={isLoading}
-              />
-              <p className="text-xs text-muted-foreground">
-                Indispensable pour l&apos;envoi des emails (suivi, conseils immédiats ou facture).
-              </p>
-            </div>
-          )}
-
-          {finalizeStepId === 'invoice' && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-2">
-                <CreditCard className="h-5 w-5 text-primary" />
-                <h3 className="text-lg font-semibold">Facturation</h3>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Checkbox
-                  id="create_invoice"
-                  checked={createInvoice}
-                  onCheckedChange={(checked) => setCreateInvoice(!!checked)}
-                  disabled={isLoading}
-                />
-                <Label htmlFor="create_invoice" className="cursor-pointer">
-                  Créer une facture
-                </Label>
-              </div>
-
-              {createInvoice && (
-                <>
-                  <Separator />
-
-                  {sessionTypes.length > 0 && (
-                    <div className="space-y-2">
-                      <Label>Type de séance</Label>
-                      <Select
-                        value={selectedSessionTypeId || 'none'}
-                        onValueChange={handleSessionTypeChange}
-                        disabled={isLoading}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Sélectionner un type de séance" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">Aucun</SelectItem>
-                          {sessionTypes.map((type) => (
-                            <SelectItem key={type.id} value={type.id}>
-                              {type.name} - {Number(type.price).toFixed(2)} {getCurrencySymbol()}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <p className="text-xs text-muted-foreground">
-                        Affiché sur la facture à la place du motif.
-                      </p>
-                    </div>
-                  )}
-
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h4 className="font-medium">Paiements</h4>
-                      <Button type="button" variant="outline" size="sm" onClick={addPayment}>
-                        <Plus className="mr-1 h-4 w-4" />
-                        Ajouter
-                      </Button>
-                    </div>
-
-                    {payments.map((payment) => (
-                      <div key={payment.id} className="flex items-end gap-2 p-3 border rounded-lg">
-                        <div className="flex-1 space-y-2">
-                          <Label>Montant</Label>
-                          <Input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            value={payment.amount}
-                            onChange={(e) =>
-                              updatePayment(payment.id, 'amount', parseFloat(e.target.value) || 0)
-                            }
-                          />
-                        </div>
-                        <div className="flex-1 space-y-2">
-                          <Label>Mode</Label>
-                          <Select
-                            value={payment.method}
-                            onValueChange={(value) => updatePayment(payment.id, 'method', value)}
-                          >
-                            <SelectTrigger>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {Object.entries(paymentMethodLabels).map(([value, label]) => (
-                                <SelectItem key={value} value={value}>
-                                  {label}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        {payment.method === 'check' && (
-                          <div className="flex-1 space-y-2">
-                            <Label>N° chèque</Label>
-                            <Input
-                              type="text"
-                              placeholder="N° de chèque"
-                              value={payment.check_number || ''}
-                              onChange={(e) =>
-                                updatePayment(payment.id, 'check_number', e.target.value)
-                              }
-                            />
-                          </div>
-                        )}
-                        {payments.length > 1 && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => removePayment(payment.id)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        )}
-                      </div>
-                    ))}
-
-                    <div className="flex justify-between items-center p-3 glass-inner">
-                      <span className="font-medium">Total</span>
-                      <span className="text-lg font-bold">{totalPayments.toFixed(2)} {getCurrencySymbol()}</span>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          {finalizeStepId === 'delivery' && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-2">
-                <Mail className="h-5 w-5 text-primary" />
-                <h3 className="text-lg font-semibold">Envoi de la facture</h3>
-              </div>
-              <p className="text-sm text-muted-foreground">
-                Comment le patient souhaite-t-il recevoir sa facture ?
-              </p>
-              <div className="grid gap-2">
-                {(
-                  [
-                    { id: 'email', icon: Mail, title: 'Par email', description: effectiveEmail ? `Envoyer à ${effectiveEmail}` : 'Aucun email renseigné', disabled: !effectiveEmail },
-                    { id: 'print', icon: Printer, title: 'Imprimer', description: 'Ouvrir le PDF pour impression', disabled: false },
-                    { id: 'download', icon: Download, title: 'Télécharger', description: 'Télécharger le PDF sur cet ordinateur', disabled: false },
-                    { id: 'skip', icon: X, title: 'Ne rien faire', description: 'Gérer la facture plus tard', disabled: false },
-                  ] as const
-                ).map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    disabled={option.disabled || isLoading}
-                    onClick={() => setInvoiceDeliveryChoice(option.id)}
-                    className={cn(
-                      'flex items-center gap-3 p-3 rounded-xl border-2 text-left transition-colors',
-                      invoiceDeliveryChoice === option.id ? 'border-primary bg-primary/5' : 'border-border/50 hover:border-primary/40',
-                      option.disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
-                    )}
-                  >
-                    <div className={cn(
-                      'w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0',
-                      invoiceDeliveryChoice === option.id ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
-                    )}>
-                      <option.icon className="h-4 w-4" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium text-sm">{option.title}</p>
-                      <p className="text-xs text-muted-foreground truncate">{option.description}</p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Ce choix sera mémorisé pour ce patient et proposé par défaut la prochaine fois.
-              </p>
-            </div>
-          )}
-
-          {finalizeStepId === 'advice' && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-2">
-                <HeartPulse className="h-5 w-5 text-primary" />
-                <h3 className="text-lg font-semibold">Conseils post-séance</h3>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Checkbox
-                  id="send_post_session_advice"
-                  checked={sendPostSessionAdvice}
-                  onCheckedChange={(checked) => setSendPostSessionAdvice(!!checked)}
-                  disabled={isLoading}
-                />
-                <Label htmlFor="send_post_session_advice" className="cursor-pointer">
-                  Envoyer des conseils post-séance par email (immédiat)
-                </Label>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Cochez les conseils adaptés à ce patient : ils formeront le contenu de l&apos;email envoyé immédiatement à son adresse.
-              </p>
-              {sendPostSessionAdvice && !effectiveEmail && (
-                <p className="text-sm text-yellow-600">
-                  Le patient n&apos;a pas d&apos;adresse email. L&apos;email ne pourra pas être envoyé.
-                </p>
-              )}
+        <fieldset disabled={isLoading} className="min-h-0 min-w-0 space-y-4 overflow-y-auto px-1 pb-1 text-sm">
+          {mode === 'create' && (
+            <>
+              <section className="space-y-3 rounded-xl border p-4">
+                <label className="flex items-center gap-2 font-semibold">
+                  <input type="checkbox" checked={createInvoice} onChange={e => {
+                    setValue('create_invoice', e.target.checked)
+                  }} />Créer une facture
+                </label>
+                {createInvoice && <FinalizeBilling types={sessionTypes} typeId={selectedSessionTypeId}
+                  onType={handleSessionTypeChange} fee={fee} onFee={changeFee} payments={payments} onPayments={setPayments}
+                  delivery={invoiceDeliveryChoice} onDelivery={setInvoiceDeliveryChoice} />}
+              </section>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={sendPostSessionAdvice} onChange={e => setSendPostSessionAdvice(e.target.checked)} />
+                Envoyer les conseils post-séance par e-mail
+              </label>
               {sendPostSessionAdvice && (
-                <div className="space-y-4 rounded-lg border p-4">
-                  {(['general', 'acute', 'chronic', 'redflags'] as AdviceCategory[]).map((category) => {
-                    const items = POST_SESSION_ADVICE_OPTIONS.filter((o) => o.category === category)
-                    return (
-                      <div key={category} className="space-y-2">
-                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          {ADVICE_CATEGORY_LABELS[category]}
-                        </p>
-                        <div className="space-y-2">
-                          {items.map((item) => (
-                            <div key={item.id} className="flex items-start space-x-2">
-                              <Checkbox
-                                id={`advice_${item.id}`}
-                                checked={selectedAdviceIds.includes(item.id)}
-                                onCheckedChange={(checked) => {
-                                  setSelectedAdviceIds((prev) =>
-                                    checked ? [...prev, item.id] : prev.filter((id) => id !== item.id)
-                                  )
-                                }}
-                                disabled={isLoading}
-                                className="mt-0.5"
-                              />
-                              <Label htmlFor={`advice_${item.id}`} className="cursor-pointer font-normal leading-snug">
-                                <span className="font-medium">{item.title}</span>
-                                <span className="text-muted-foreground"> — {item.text}</span>
-                              </Label>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
+                <details open className="space-y-2 rounded-lg bg-muted/40 p-3">
+                  <summary className="cursor-pointer">Conseils sélectionnés ({selectedAdviceIds.length})</summary>
+                  {Object.entries(ADVICE_CATEGORY_LABELS).map(([category, label]) => (
+                    <div key={category} className="space-y-2">
+                      <h4 className="font-semibold">{label}</h4>
+                      {POST_SESSION_ADVICE_OPTIONS.filter(item => item.category === category).map(item => (
+                        <label key={item.id} className="flex items-start gap-2">
+                          <input type="checkbox" className="mt-1" checked={selectedAdviceIds.includes(item.id)}
+                            onChange={e => setSelectedAdviceIds(e.target.checked
+                              ? [...selectedAdviceIds, item.id] : selectedAdviceIds.filter(id => id !== item.id))} />
+                          <span>{item.title}<small className="block text-muted-foreground">{item.text}</small></span>
+                        </label>
+                      ))}
+                    </div>
+                  ))}
+                  {!selectedAdviceIds.length && <p role="alert">Choisissez au moins un conseil.</p>}
+                </details>
               )}
+            </>
+          )}
+          {alreadySent ? <p>Suivi déjà envoyé</p> : !tasksReady ? <p>Suivi existant conservé</p> : (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={followUp7d} onChange={e => {
+                  setValue('follow_up_7d', e.target.checked)
+                  setFollowUpChanged(true)
+                }} />Demander des nouvelles par e-mail
+              </label>
+              {followUp7d && <>
+                <span>à J+</span>
+                <Input type="number" aria-label="Délai de suivi en jours" min={1} max={365} className="h-8 w-20"
+                  value={followUpDays || ''} onChange={e => { setFollowUpChanged(true); setFollowUpDays(Number(e.target.value)) }} />
+                {followUpInvalid ? <p role="alert">Choisissez entre 1 et 365 jours.</p> :
+                  showFinalizeModal && <span className="text-xs text-muted-foreground">
+                    {formatDate(pendingTask && !followUpChanged ? pendingTask.scheduled_for : followUpDate(dateTime, followUpDays))}
+                  </span>}
+              </>}
             </div>
           )}
-
-          {finalizeStepId === 'followup' && (
-            <div className="space-y-3">
-              <div className="flex items-center gap-2">
-                <Clock className="h-5 w-5 text-primary" />
-                <h3 className="text-lg font-semibold">Suivi</h3>
-              </div>
-              <div className="flex items-center flex-wrap gap-x-2 gap-y-2">
-                <Checkbox
-                  id="follow_up_7d"
-                  checked={followUp7d}
-                  onCheckedChange={(checked) => setValue('follow_up_7d', !!checked)}
-                  disabled={isLoading}
-                />
-                <Label htmlFor="follow_up_7d" className="cursor-pointer">
-                  Demander des nouvelles à J+
-                </Label>
-                <input
-                  type="number"
-                  min={1}
-                  max={365}
-                  value={followUpDays}
-                  onChange={(e) => setFollowUpDays(Math.max(1, parseInt(e.target.value) || 1))}
-                  disabled={isLoading || !followUp7d}
-                  className="w-16 h-7 rounded-md border border-input bg-background px-2 text-sm text-center disabled:opacity-50 disabled:cursor-not-allowed"
-                />
-                <span className="text-sm text-muted-foreground">jours (email automatique)</span>
-              </div>
-              {followUp7d && !effectiveEmail && (
-                <p className="text-sm text-yellow-600">
-                  Le patient n&apos;a pas d&apos;adresse email. L&apos;email de suivi ne pourra pas être envoyé.
-                </p>
-              )}
-            </div>
+          {mode === 'create' && (
+            <label className="flex flex-wrap items-center gap-2">
+              Relance à prévoir
+              <select value={scheduledRelaunchMonths ?? ''} className="h-9 rounded-lg border bg-background px-2"
+                onChange={e => setScheduledRelaunchMonths(Number(e.target.value) || null)}>
+                <option value="">Aucune</option>
+                {[3, 6, 12].map(months => <option key={months} value={months}>Dans {months} mois</option>)}
+              </select>
+            </label>
           )}
-
-          {finalizeStepId === 'relaunch' && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-2">
-                <CalendarClock className="h-5 w-5 text-primary" />
-                <h3 className="text-lg font-semibold">Relance à venir</h3>
-              </div>
-              <p className="text-sm text-muted-foreground">
-                Souhaitez-vous relancer {currentPatient.first_name} pour une consultation dans les mois à venir ?
-                Il/elle apparaîtra automatiquement dans les relances patients à l&apos;échéance choisie.
-              </p>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {[3, 6, 12].map((months) => (
-                  <Button
-                    key={months}
-                    type="button"
-                    variant={scheduledRelaunchMonths === months ? 'default' : 'outline'}
-                    onClick={() => setScheduledRelaunchMonths(months)}
-                    disabled={isLoading}
-                  >
-                    {months} mois
-                  </Button>
-                ))}
-                <Button
-                  type="button"
-                  variant={scheduledRelaunchMonths === null ? 'default' : 'outline'}
-                  onClick={() => setScheduledRelaunchMonths(null)}
-                  disabled={isLoading}
-                  className="col-span-2 sm:col-span-1"
-                >
-                  Non
-                </Button>
-              </div>
-              {!effectiveEmail && scheduledRelaunchMonths && (
-                <p className="text-sm text-yellow-600">
-                  Le patient n&apos;a pas d&apos;adresse email. La relance ne pourra pas être envoyée le moment venu.
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-
-        <DialogFooter className="gap-2 sm:gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setShowFinalizeModal(false)}
-            disabled={isLoading}
-          >
-            Continuer la consultation
-          </Button>
-          {!isFirstWizardStep && (
-            <Button type="button" variant="outline" onClick={goToPrevStep} disabled={isLoading} className="gap-2">
-              <ArrowLeft className="h-4 w-4" />
-              Précédent
-            </Button>
-          )}
-          {!isLastWizardStep && (
-            <Button type="button" onClick={goToNextStep} disabled={isLoading} className="gap-2">
-              Suivant
-              <ArrowRight className="h-4 w-4" />
-            </Button>
-          )}
-          {isLastWizardStep && (
-          <Button
-            type="button"
+          {needsEmail && (currentPatient.email
+            ? <p className="text-muted-foreground">Destinataire · {currentPatient.email}</p>
+            : <label className="block">E-mail à enregistrer sur la fiche patient
+              <Input type="email" value={contactEmail} onChange={e => setContactEmail(e.target.value)} />
+            </label>)}
+          {emailInvalid && <p role="alert" className="text-destructive">Une adresse e-mail valide est requise pour l’envoi.</p>}
+        </fieldset>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => setShowFinalizeModal(false)} disabled={isLoading}>Retour à la note</Button>
+          <Button type="button" disabled={isLoading || (createInvoice && !!balance.error) || emailInvalid || followUpInvalid ||
+              (sendPostSessionAdvice && !selectedAdviceIds.length)}
             onClick={handleSubmit(onSubmit, () => {
               setShowFinalizeModal(false)
-              toast({
-                variant: 'destructive',
-                title: 'Informations manquantes',
-                description: 'Veuillez compléter les champs requis de la consultation avant de l’enregistrer.',
-              })
-            })}
-            disabled={isLoading}
-            className="gap-2"
-          >
-            {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-            {mode === 'create' ? (
-              <>
-                <Stethoscope className="h-4 w-4" />
-                Enregistrer la consultation
-              </>
-            ) : (
-              'Mettre à jour'
-            )}
+              toast({ variant: 'destructive', title: 'Vérifiez les champs de la consultation' })
+            })}>
+            {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {sendInvoice || sendPostSessionAdvice ? 'Enregistrer et envoyer' : 'Enregistrer'}
           </Button>
-          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -1648,8 +1317,70 @@ export function ConsultationForm({
     })
   }
 
+  const appendNote = (incoming: Dictation) => {
+    const current = { reason: getValues('reason'), text: getValues('anamnesis') || '', sections: anamnesisCardSections }
+    const next = mergeNote(current, incoming)
+    setValue('reason', next.reason, { shouldDirty: true, shouldValidate: true })
+    setValue('anamnesis', next.text, { shouldDirty: true })
+    setAnamnesisCardSections(next.sections)
+    setAnamnesisSummaryText(!current.text && next.reason === incoming.reason ? incoming.summary ?? null : null)
+    setAnamnesisViewMode('detailed')
+  }
+
+  const newDictation = () => {
+    dictationRef.current = crypto.randomUUID()
+    setDictationId(dictationRef.current)
+  }
+
+  const finishReview = (selection?: Dictation) => {
+    newDictation()
+    if (!selection) setRecorderKey(key => key + 1)
+    if (selection) appendNote(selection)
+    setProposal(null)
+    void clearRecorderDraft(currentPatient.id, sessionId.current).catch(() => {})
+  }
+
+  const invalidateReview = () => {
+    setAnamnesisSummaryText(null)
+    if (!anamnesisCardSections) return
+    const next = resetRedFlagConfirmation(anamnesisCardSections)
+    setAnamnesisCardSections(next)
+    setValue('anamnesis', sectionsToMarkdown(next), { shouldDirty: true })
+  }
+
+  const closeVisit = async () => {
+    if (proposal) {
+      toast({ title: 'Relecture en cours', description: 'Ajoutez ou ignorez la proposition pour conserver vos corrections avant de fermer.' })
+      return
+    }
+    if (mode === 'create') {
+      if (!(await postDraft())) {
+        toast({ variant: 'destructive', title: 'Échec de la sauvegarde', description: 'Gardez la séance ouverte et réessayez.' })
+        return
+      }
+      submittedRef.current = true
+    } else if (!window.confirm('Fermer sans enregistrer les modifications de cette consultation ?')) return
+    router.back()
+  }
+
+  const map = (
+    <aside id="carte-seance" className="visit-map min-w-0 scroll-mt-24">
+      <Button type="button" className="visit-map-link mb-2 w-full" variant="outline"
+        onClick={() => document.getElementById('note-seance')?.scrollIntoView({ block: 'start' })}>
+        {elapsed !== null ? 'Retour à la dictée · ' + Math.floor(elapsed) + ' s' : 'Retour à la note'}
+      </Button>
+      <PainMap value={marks} previous={previousMap} elapsed={elapsed}
+        onChange={next => {
+          const updated = next.map(mark => mark.at !== null && !mark.dictationId && !marks.some(m => m.id === mark.id)
+            ? { ...mark, dictationId } : mark)
+          setValue('pain_map', updated.length ? JSON.stringify(updated) : null, { shouldDirty: true })
+          invalidateReview()
+        }} />
+    </aside>
+  )
+
   const formContent = (
-    <form onSubmit={handleSubmit(onSubmit)} onKeyDown={handleKeyDown} className="space-y-6">
+    <form onSubmit={e => e.preventDefault()} className="min-w-0 space-y-3">
       <div className="space-y-6">
           <Card id="sec-infos" className="scroll-mt-24">
             <div className="flex flex-wrap items-center gap-3 border-b border-border px-6 pb-4 pt-5">
@@ -1657,7 +1388,7 @@ export function ConsultationForm({
                 <Label htmlFor="reason" className="sr-only">Motif de consultation</Label>
                 <input
                   id="reason"
-                  {...register('reason')}
+                  {...register('reason', { onChange: invalidateReview })}
                   disabled={isLoading}
                   autoComplete="off"
                   placeholder="Motif de la consultation"
@@ -1682,10 +1413,15 @@ export function ConsultationForm({
               </div>
             </div>
 
+            <VisitOverview previous={previous} value={context} onChange={updateContext} onOpen={setViewingConsultation} />
             <div className="flex flex-wrap items-center gap-1 border-b border-border px-4 py-1.5">
+              <Button type="button" variant="ghost" size="sm" className="visit-map-link text-primary"
+                onClick={() => document.getElementById('carte-seance')?.scrollIntoView({ block: 'start' })}>
+                Carte {marks.length > 0 && ' (' + marks.length + ')'}
+              </Button>
               <Button type="button" variant="ghost" size="sm" className="gap-1.5 text-muted-foreground hover:text-foreground" onClick={() => setShowTopography(true)}>
                 <MapPin className="h-4 w-4" />
-                Topographie
+                Atlas
               </Button>
               <Button type="button" variant="ghost" size="sm" className="gap-1.5 text-muted-foreground hover:text-foreground" onClick={() => setShowExercises(true)}>
                 <Dumbbell className="h-4 w-4" />
@@ -1697,43 +1433,26 @@ export function ConsultationForm({
               </Button>
             </div>
 
-            <CardContent className="space-y-8 p-6">
+            <nav id="note-seance" aria-label="Note clinique" className="scroll-mt-24 grid grid-cols-4 border-b px-2">
+              {tabs.map(([id, title]) => (
+                <button key={id} type="button" aria-current={activeSection === id ? 'step' : undefined}
+                  className={cn('-mb-px border-b-2 py-3 text-xs font-medium transition-colors sm:text-sm',
+                    activeSection === id ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:bg-muted/50')}
+                  onClick={() => setActiveSection(id)}>{title}</button>
+              ))}
+            </nav>
+            <CardContent className="space-y-5 p-4 sm:p-5">
               <AnamnesisRecorder
-                key={currentPatient.id}
+                key={recorderKey}
+                onReset={newDictation}
                 patientId={currentPatient.id}
-                reason={reason}
-                onHypothesesStart={() => {
-                  setHypothesesLoading(true)
-                  setHypothesesError(null)
-                }}
-                onHypothesesReady={(payload) => {
-                  setHypothesesLoading(false)
-                  if (payload) {
-                    setHypotheses(payload as unknown as HypothesesPayload)
-                    setHypothesesState(undefined)
-                    hypothesesResultsRef.current = {}
-                    // Sauvegarde immédiate — les hypothèses doivent survivre à une
-                    // mise en veille qui surviendrait avant l'intervalle de 30s.
-                    setTimeout(saveDraftNow, 0)
-                  }
-                }}
-                onApply={(data) => {
-                  if (data.reason) setValue('reason', data.reason, { shouldDirty: true })
-                  if (data.sections && data.sections.length > 0) {
-                    setAnamnesisCardSections(data.sections)
-                    setAnamnesisCardReason(data.reason)
-                    setAnamnesisSummaryText(data.summary ?? null)
-                    // Texte dérivé des cartes (source unique) pour lettres/exports/recherche.
-                    setValue('anamnesis', sectionsToMarkdown(data.sections), { shouldDirty: true })
-                  } else if (data.anamnesis) {
-                    // Repli : ancien format / échec de structuration.
-                    setValue('anamnesis', data.anamnesis, { shouldDirty: true })
-                  }
-                  // Sauvegarde immédiate — sans attendre le debounce de 3s
-                  // car l'utilisateur peut mettre l'ordi en veille juste après.
-                  setTimeout(saveDraftNow, 0)
-                }}
-                disabled={isLoading}
+                sessionId={sessionId.current}
+                annotations={annotations}
+                onElapsedChange={setElapsed}
+                onBusyChange={setBusy}
+                onPendingChange={setPending}
+                onApply={data => { setProposal(data); setActiveSection('anamnese') }}
+                disabled={isLoading || !!proposal}
                 patientContext={patientClinicalContext}
                 onPatientFieldsDetected={async (fields) => {
                   const failedKeys: (keyof typeof fields)[] = []
@@ -1838,7 +1557,11 @@ export function ConsultationForm({
                   return failedKeys
                 }}
               />
-              <div id="sec-anamnese" className="space-y-2.5 scroll-mt-24">
+              {proposal && (
+                <DictationReview proposal={proposal} note={anamnesis || ''} dictationId={dictationId} marks={marks} reason={reason}
+                  onApply={finishReview} onDiscard={() => finishReview()} />
+              )}
+              {activeSection === 'anamnese' && <div id="sec-anamnese" className="space-y-2.5 scroll-mt-24">
                 <SectionHeading
                   icon={FileText}
                   title="Anamnèse"
@@ -1849,7 +1572,7 @@ export function ConsultationForm({
                 />
                 {anamnesisCardSections && anamnesisViewMode === 'summary' ? (
                   <div className="space-y-1.5">
-                    <AnamnesisSummary reason={anamnesisCardReason} sections={anamnesisCardSections} sentence={anamnesisSummaryText} />
+                    <AnamnesisSummary reason={reason} sections={anamnesisCardSections} sentence={anamnesisSummaryText} />
                     {!isLoading && (
                       <button
                         type="button"
@@ -1862,21 +1585,23 @@ export function ConsultationForm({
                   </div>
                 ) : anamnesisCardSections ? (
                   <AnamnesisCards
-                    reason={anamnesisCardReason}
+                    reason={reason}
                     sections={anamnesisCardSections}
                     disabled={isLoading}
                     onChange={(next) => {
+                      setAnamnesisSummaryText(null)
                       setAnamnesisCardSections(next)
                       setValue('anamnesis', sectionsToMarkdown(next), { shouldDirty: true })
                     }}
                     onReasonChange={(r) => {
-                      setAnamnesisCardReason(r)
+                      invalidateReview()
                       setValue('reason', r, { shouldDirty: true })
                     }}
                     onEdit={() => {
                       // Filet de sécurité : repasse en texte libre en partant du
                       // contenu actuel des cartes.
                       setValue('anamnesis', sectionsToMarkdown(anamnesisCardSections), { shouldDirty: true })
+                      setAnamnesisSummaryText(null)
                       setAnamnesisCardSections(null)
                     }}
                   />
@@ -1894,17 +1619,26 @@ export function ConsultationForm({
                 {errors.anamnesis && (
                   <p className="text-sm text-destructive">{errors.anamnesis.message}</p>
                 )}
-              </div>
+              </div>}
 
-              <div id="sec-hypotheses" className="space-y-2.5 scroll-mt-24">
+              <div hidden={activeSection !== 'examen'} id="sec-hypotheses" className="space-y-2.5 scroll-mt-24">
                 <SectionHeading icon={Brain} title="Hypothèses cliniques" tone={SECTION_TONES.hypotheses} />
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={() => setShowDiagnosticSelector(true)}>
+                    Arbres de décision
+                  </Button>
+                  {aOsteoUpgrade && (
+                    <Button type="button" size="sm" variant="outline" disabled={!anamnesis?.trim() || !!proposal}
+                      onClick={() => setShowTestsSuggestions(true)}>Suggérer des tests</Button>
+                  )}
+                </div>
                 {!hypotheses && (
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
                     onClick={generateHypotheses}
-                    disabled={!anamnesis?.trim() || hypothesesLoading || isLoading}
+                    disabled={!anamnesis?.trim() || hypothesesLoading || isLoading || !!proposal}
                     className="gap-1.5 border-ai/20 bg-ai-soft text-ai hover:bg-ai-soft hover:text-ai hover:border-ai/40"
                   >
                     {hypothesesLoading ? (
@@ -1928,10 +1662,10 @@ export function ConsultationForm({
                 )}
               </div>
 
-              <div id="sec-examen" className="space-y-2.5 scroll-mt-24">
+              <div hidden={activeSection !== 'examen'} id="sec-examen" className="space-y-2.5 scroll-mt-24">
                 <SectionHeading
                   icon={Activity}
-                  title="Examen clinique et traitement"
+                  title="Examen clinique"
                   tone={SECTION_TONES.examen}
                   action={
                     aOsteoUpgrade ? (
@@ -1975,24 +1709,6 @@ export function ConsultationForm({
                           return
                         }
                         if (ecMentionRegion !== null) setEcMentionRegion(null)
-                        const techMatch = val.match(/@tech([a-zA-ZÀ-ÿ]*)$/)
-                        if (techMatch) {
-                          if (techItems.length === 0) {
-                            try {
-                              const { createClient: cc } = await import('@/lib/db/client')
-                              const db = cc()
-                              const { data } = await db
-                                .from('custom_clinical_content')
-                                .select('id, name, region, description, use_count')
-                                .eq('content_type', 'technique')
-                                .order('use_count', { ascending: false })
-                              setTechItems(data || [])
-                            } catch { /* silent */ }
-                          }
-                          setTechMentionRegion(techMatch[1])
-                          return
-                        }
-                        if (techMentionRegion !== null) setTechMentionRegion(null)
                         const testMatch = val.match(/@test([a-zA-ZÀ-ÿ]*)$/)
                         if (testMatch) {
                           if (customTestItems.length === 0) {
@@ -2015,7 +1731,7 @@ export function ConsultationForm({
                   })()}
                   onInput={autoResize}
                   disabled={isLoading}
-                  placeholder="Tests effectués, dysfonctions trouvées... (@ec<région> pour tests ortho, @test<région> pour vos tests, @tech<région> pour vos techniques)"
+                  placeholder="Tests effectués, dysfonctions trouvées... (@ec<région> pour tests ortho, @test<région> pour vos tests)"
                   rows={4}
                   className="min-h-[96px] resize-none overflow-hidden border-transparent bg-muted/40 shadow-none transition-[height,background-color] duration-200 hover:bg-muted/60 focus-visible:border-input focus-visible:bg-card"
                 />
@@ -2035,33 +1751,6 @@ export function ConsultationForm({
                       const current = watch('examination') || ''
                       setValue('examination', current.replace(/@ec[a-zA-ZÀ-ÿ]*$/, ''), { shouldDirty: true })
                       setEcMentionRegion(null)
-                    }}
-                  />
-                )}
-                {techMentionRegion !== null && (
-                  <AtMentionDropdown
-                    items={techItems}
-                    regionQuery={techMentionRegion}
-                    anchorRef={examinationRef as React.RefObject<HTMLTextAreaElement>}
-                    showResultPicker={false}
-                    onSelect={(text) => {
-                      const current = watch('examination') || ''
-                      const cleaned = current.replace(/@tech[a-zA-ZÀ-ÿ]*$/, '')
-                      const match = techItems.find(t => t.name === text)
-                      if (match) {
-                        import('@/lib/db/client').then(({ createClient: cc }) => {
-                          // Le client ne part que lorsqu'il est attendu : sans then(), le compteur n'était jamais enregistré.
-                          cc().from('custom_clinical_content').update({ use_count: (match.use_count || 0) + 1 }).eq('id', match.id).then(() => {}, () => {})
-                        })
-                        setTechItems(prev => prev.map(t => t.id === match.id ? { ...t, use_count: (t.use_count || 0) + 1 } : t))
-                      }
-                      setValue('examination', cleaned ? `${cleaned}\n${text}` : text, { shouldDirty: true })
-                      setTechMentionRegion(null)
-                    }}
-                    onClose={() => {
-                      const current = watch('examination') || ''
-                      setValue('examination', current.replace(/@tech[a-zA-ZÀ-ÿ]*$/, ''), { shouldDirty: true })
-                      setTechMentionRegion(null)
                     }}
                   />
                 )}
@@ -2096,7 +1785,71 @@ export function ConsultationForm({
                 )}
               </div>
 
-              <div id="sec-conseils" className="space-y-2.5 scroll-mt-24">
+              <div hidden={activeSection !== 'traitement'} id="sec-traitement" className="space-y-2.5 scroll-mt-24">
+                <SectionHeading icon={Stethoscope} title="Traitement" />
+                <Textarea id="treatment" data-autoresize
+                  {...register('treatment', {
+                    onChange: async e => {
+                      const val = e.target.value
+                      const techMatch = val.match(/@tech([a-zA-ZÀ-ÿ]*)$/)
+                      if (techMatch) {
+                        if (techItems.length === 0) {
+                          try {
+                            const { createClient: cc } = await import('@/lib/db/client')
+                            const db = cc()
+                            const { data } = await db
+                              .from('custom_clinical_content')
+                              .select('id, name, region, description, use_count')
+                              .eq('content_type', 'technique')
+                              .order('use_count', { ascending: false })
+                            setTechItems(data || [])
+                          } catch { /* silent */ }
+                        }
+                        setTechMentionRegion(techMatch[1])
+                        return
+                      }
+                      if (techMentionRegion !== null) setTechMentionRegion(null)
+                    },
+                  })}
+                  ref={el => {
+                    register('treatment').ref(el)
+                    treatmentRef.current = el
+                  }}
+                  onInput={autoResize} disabled={isLoading} rows={6}
+                  placeholder="Techniques, zones traitées, réaction du patient… (@tech pour vos techniques)"
+                  className="min-h-[144px] resize-none overflow-hidden border-transparent bg-muted/40 shadow-none focus-visible:bg-card"
+                />
+                {techMentionRegion !== null && (
+                  <AtMentionDropdown
+                    items={techItems}
+                    regionQuery={techMentionRegion}
+                    anchorRef={treatmentRef as React.RefObject<HTMLTextAreaElement>}
+                    showResultPicker={false}
+                    onSelect={(text) => {
+                      const current = watch('treatment') || ''
+                      const cleaned = current.replace(/@tech[a-zA-ZÀ-ÿ]*$/, '')
+                      const match = techItems.find(t => t.name === text)
+                      if (match) {
+                        import('@/lib/db/client').then(({ createClient: cc }) => {
+                          // Le client ne part que lorsqu'il est attendu : sans then(), le compteur n'était jamais enregistré.
+                          cc().from('custom_clinical_content').update({ use_count: (match.use_count || 0) + 1 }).eq('id', match.id).then(() => {}, () => {})
+                        })
+                        setTechItems(prev => prev.map(t => t.id === match.id ? { ...t, use_count: (t.use_count || 0) + 1 } : t))
+                      }
+                      setValue('treatment', cleaned ? `${cleaned}\n${text}` : text, { shouldDirty: true })
+                      setTechMentionRegion(null)
+                    }}
+                    onClose={() => {
+                      const current = watch('treatment') || ''
+                      setValue('treatment', current.replace(/@tech[a-zA-ZÀ-ÿ]*$/, ''), { shouldDirty: true })
+                      setTechMentionRegion(null)
+                    }}
+                  />
+                )}
+                {errors.treatment && <p className="text-sm text-destructive">{errors.treatment.message}</p>}
+              </div>
+
+              <div hidden={activeSection !== 'conseils'} id="sec-conseils" className="space-y-2.5 scroll-mt-24">
                 <SectionHeading icon={Lightbulb} title="Conseils donnés" tone={SECTION_TONES.conseils} />
                 <Textarea
                   id="advice"
@@ -2111,6 +1864,21 @@ export function ConsultationForm({
                 {errors.advice && (
                   <p className="text-sm text-destructive">{errors.advice.message}</p>
                 )}
+                <section className="space-y-2 border-t pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label htmlFor="visit-summary">Synthèse pour la prochaine séance</Label>
+                    <Button type="button" size="sm" variant="outline" onClick={() => {
+                      if (context.summary && !window.confirm('Remplacer la synthèse actuelle par les éléments de la séance ?')) return
+                      updateContext({ summary: visitSummary({
+                        reason, examination, treatment: getValues('treatment'), advice, context, marks: marks.map(describePainMark),
+                      }) })
+                    }}>{context.summary ? 'Actualiser la synthèse' : 'Générer une synthèse'}</Button>
+                  </div>
+                  <Textarea id="visit-summary" value={context.summary ?? ''} rows={5}
+                    onChange={e => updateContext({ summary: e.target.value })}
+                    placeholder="Points à réévaluer, réponse au traitement, suite à prévoir…" />
+                  <p className="text-xs text-muted-foreground">Synthèse modifiable, préparée sur ce poste. Actualisez-la si la note change.</p>
+                </section>
               </div>
             </CardContent>
           </Card>
@@ -2121,26 +1889,21 @@ export function ConsultationForm({
         <SessionControls
           draftStatus={mode === 'create' ? draftStatus : undefined}
           onSave={handleSaveShortcut}
-          onFinish={() => setShowFinalizeModal(true)}
+          onFinish={openFinalize}
         />
         <Button
           type="button"
           variant="outline"
-          onClick={() => router.back()}
-          disabled={isLoading}
+          onClick={closeVisit}
+          disabled={isLoading || busy}
+          title={mode === 'create' ? 'Enregistrer le brouillon et fermer' : 'Fermer sans enregistrer'}
         >
-          Annuler
+          Fermer
         </Button>
-        <Button
-          key="finalize"
-          type="button"
-          onClick={() => setShowFinalizeModal(true)}
-          disabled={isLoading}
-          className="gap-2"
-        >
+        <Button type="button" onClick={openFinalize} disabled={isLoading || busy} className="gap-2">
           <CalendarCheck className="h-4 w-4" />
-          Terminer la consultation
-          <kbd className="hidden lg:inline rounded border border-primary-foreground/40 px-1 font-sans text-[11px]">Ctrl ↵</kbd>
+          Finaliser
+          <kbd className="hidden xl:inline rounded border border-primary-foreground/40 px-1 font-sans text-[11px]">Ctrl ↵</kbd>
         </Button>
       </div>
     </form>
@@ -2222,9 +1985,7 @@ export function ConsultationForm({
         open={showDecisionTree}
         onClose={() => setShowDecisionTree(false)}
         onApply={(summary, examination, advice) => {
-          const current = getValues('anamnesis') || ''
-          const separator = current.trim() ? '\n\n' : ''
-          setValue('anamnesis', current + separator + summary, { shouldDirty: true })
+          appendNote({ reason: '', anamnesis: summary })
           if (examination) {
             const currentExam = getValues('examination') || ''
             const examSep = currentExam.trim() ? '\n\n' : ''
@@ -2241,9 +2002,7 @@ export function ConsultationForm({
         open={showNeckTree}
         onClose={() => setShowNeckTree(false)}
         onApply={(summary, examination, advice) => {
-          const current = getValues('anamnesis') || ''
-          const separator = current.trim() ? '\n\n' : ''
-          setValue('anamnesis', current + separator + summary, { shouldDirty: true })
+          appendNote({ reason: '', anamnesis: summary })
           if (examination) {
             const currentExam = getValues('examination') || ''
             const examSep = currentExam.trim() ? '\n\n' : ''
@@ -2278,23 +2037,32 @@ export function ConsultationForm({
         patientId={currentPatient.id}
         patientName={`${currentPatient.first_name} ${currentPatient.last_name}`}
         consultationId={consultation?.id}
-        consultationData={{ reason, anamnesis, examination }}
+        consultationData={{ reason, anamnesis, examination: examAndTreatment(examination, treatment) }}
         onSaved={() => setPrescriptionsRefreshKey((k) => k + 1)}
       />
     </>
   )
 
+  if (restoreFailed) return (
+    <div role="alert" className="space-y-3">
+      <p>Impossible de vérifier le brouillon de cette séance. Vos données sont conservées.</p>
+      <Button onClick={() => window.location.reload()}>Réessayer</Button>
+    </div>
+  )
+  if (!draftReady) return <p role="status">Ouverture de la séance…</p>
+
   if (medicalHistoryEntries) {
     return (
-      <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
-        <div className="lg:sticky lg:top-[calc(5rem+var(--app-tabs-h,0px))] self-start space-y-6">
+      <div className="consultation-workspace">
+        <div className="visit-layout">
+        <div className="visit-files min-w-0 space-y-4">
           <Card className={cn('overflow-hidden', CARD_TINT)}>
             <div className="flex items-start gap-3 bg-gradient-to-br from-primary/10 via-primary/[0.04] to-transparent p-4">
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl gradient-primary text-base font-semibold text-white shadow-sm">
                 {getInitials(currentPatient.first_name, currentPatient.last_name)}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold leading-tight">{currentPatient.last_name} {currentPatient.first_name}</p>
+                <p className="break-words font-semibold leading-tight">{currentPatient.last_name} {currentPatient.first_name}</p>
                 <p className="mt-0.5 truncate text-xs text-muted-foreground">
                   {[
                     currentPatient.gender ? (currentPatient.gender === 'M' ? 'Homme' : 'Femme') : null,
@@ -2465,6 +2233,7 @@ export function ConsultationForm({
                         <MarkdownText text={viewingConsultation.examination} />
                       </div>
                     )}
+                    <ConsultationExtras consultation={viewingConsultation} />
                     {viewingConsultation.advice && (
                       <div>
                         <Separator />
@@ -2474,7 +2243,7 @@ export function ConsultationForm({
                         <MarkdownText text={viewingConsultation.advice} />
                       </div>
                     )}
-                    {!viewingConsultation.anamnesis && !viewingConsultation.examination && !viewingConsultation.advice && !viewingConsultation.clinical_hypotheses && (
+                    {!viewingConsultation.anamnesis && !viewingConsultation.examination && !viewingConsultation.advice && !viewingConsultation.clinical_hypotheses && !viewingConsultation.treatment && !viewingConsultation.pain_map && (
                       <p className="text-sm text-muted-foreground italic">
                         Aucun contenu clinique renseigné
                       </p>
@@ -2485,7 +2254,9 @@ export function ConsultationForm({
             </DialogContent>
           </Dialog>
         </div>
-        <div>{formContent}</div>
+        <div className="visit-note min-w-0">{formContent}</div>
+        {map}
+        </div>
         {modals}
       </div>
     )
@@ -2494,6 +2265,7 @@ export function ConsultationForm({
   return (
     <>
       {formContent}
+      {map}
       <div className="mt-6">{attachmentsCard}</div>
       {modals}
     </>

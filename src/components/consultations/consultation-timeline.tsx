@@ -21,6 +21,7 @@ import { formatDateTime, formatCurrency } from '@/lib/utils'
 import { invoiceStatusLabels } from '@/lib/validations/invoice'
 import { FileText, Edit, Eye, Clock, CheckCircle, AlertCircle, Trash2 } from 'lucide-react'
 import type { Consultation, Invoice } from '@/types/database'
+import { ConsultationExtras } from '@/components/consultations/consultation-extras'
 import { MarkdownText } from '@/components/ui/markdown-text'
 import { ConsultationModal } from './consultation-modal'
 import { InvoiceModal } from '@/components/invoices/invoice-modal'
@@ -162,11 +163,12 @@ export function ConsultationTimeline({
                   {consultation.examination && (
                     <div>
                       <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">
-                        Examen / Manipulations
+                        Examen clinique
                       </p>
                       <MarkdownText text={consultation.examination} className="line-clamp-3" />
                     </div>
                   )}
+                  <ConsultationExtras consultation={consultation} compact />
                   {consultation.advice && (
                     <div>
                       <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">

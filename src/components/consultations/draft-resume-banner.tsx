@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
+import { clearRecorderDraft } from '@/lib/consultations/recorder-draft'
 import { RotateCcw, X } from 'lucide-react'
 
 interface DraftResumeBannerProps {
@@ -10,6 +11,7 @@ interface DraftResumeBannerProps {
 }
 
 export function DraftResumeBanner({ patientId }: DraftResumeBannerProps) {
+  const [sessionId, setSessionId] = useState<string>()
   const [hasDraft, setHasDraft] = useState(false)
   const [savedAt, setSavedAt] = useState<string | null>(null)
   const router = useRouter()
@@ -23,6 +25,7 @@ export function DraftResumeBanner({ patientId }: DraftResumeBannerProps) {
         .then((data) => {
           if (cancelled) return
           if (data.draft?.patient_id === patientId) {
+            setSessionId(data.draft.session_id)
             setHasDraft(true)
             setSavedAt(data.draft.savedAt ?? null)
           } else {
@@ -57,7 +60,10 @@ export function DraftResumeBanner({ patientId }: DraftResumeBannerProps) {
   }
 
   const handleDiscard = async () => {
-    await fetch(`/api/consultation/draft?patientId=${encodeURIComponent(patientId)}`, { method: 'DELETE' })
+    if (!window.confirm('Supprimer définitivement ce brouillon, sa dictée et ses pièces jointes ?')) return
+    const response = await fetch(`/api/consultation/draft?patientId=${encodeURIComponent(patientId)}`, { method: 'DELETE' })
+    if (!response.ok) return
+    if (sessionId) await clearRecorderDraft(patientId, sessionId).catch(() => {})
     setHasDraft(false)
   }
 
@@ -90,6 +96,8 @@ export function DraftResumeBanner({ patientId }: DraftResumeBannerProps) {
           variant="ghost"
           size="icon"
           className="h-8 w-8 text-amber-600 hover:text-amber-800 hover:bg-amber-100"
+          aria-label="Supprimer le brouillon"
+          title="Supprimer le brouillon"
           onClick={handleDiscard}
         >
           <X className="h-3.5 w-3.5" />

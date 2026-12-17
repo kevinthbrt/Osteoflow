@@ -1,3 +1,5 @@
+import { dictationEndpoint } from '@/lib/consultations/ai-proxy'
+import { annotatedTranscript, readAnnotations, readTranscription } from '@/lib/consultations/dictation'
 import { NextResponse } from 'next/server'
 import type { PatientFieldsDetected } from '@/types/ai'
 import { HISTORY_FIELD_KEYS } from '@/types/ai'
@@ -9,8 +11,6 @@ export const dynamic = 'force-dynamic'
 // Garder >= le timeout du fetch sortant ci-dessous, qui masquerait sinon la
 // vraie réponse du proxy derrière un 500 générique.
 export const maxDuration = 160
-
-const PROXY_URL = 'https://osteoupgrade.vercel.app/api/osteoflow/ai'
 
 interface CurrentPatientContext {
   age?: number | null
@@ -52,7 +52,7 @@ function normalizePatientFields(fields: unknown): PatientFieldsDetected | null {
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json() as { transcript: string; currentPatient?: CurrentPatientContext }
+    const body = await req.json() as { transcript: string; currentPatient?: CurrentPatientContext; annotations?: unknown; segments?: unknown }
     const { transcript, currentPatient } = body
 
     if (!transcript?.trim()) {
@@ -64,15 +64,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Configuration serveur invalide (OSTEOFLOW_PROXY_SECRET manquant)' }, { status: 500 })
     }
 
+    const annotations = readAnnotations(body.annotations)
+    const { segments } = readTranscription(body)
+    const enriched = annotatedTranscript(transcript, annotations, segments)
     let proxyRes: Response
     try {
-      proxyRes = await fetch(PROXY_URL, {
+      proxyRes = await fetch(dictationEndpoint('ai'), {
+        redirect: 'error',
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'x-osteoflow-secret': secret,
         },
-        body: JSON.stringify({ transcript, patientContext: currentPatient ?? null }),
+        body: JSON.stringify({ transcript: enriched, rawTranscript: annotations.length ? transcript : undefined, patientContext: currentPatient ?? null }),
         // Under our own 160s function cap, with headroom for the proxy
         // (maxDuration 120s, Anthropic call timeout 90s) to return its real
         // error before we abort.

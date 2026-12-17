@@ -4,7 +4,8 @@ export const consultationSchema = z.object({
   patient_id: z.string().uuid('ID patient invalide'),
   date_time: z
     .string()
-    .min(1, 'La date et l\'heure sont requises'),
+    .min(1, 'La date et l\'heure sont requises')
+    .refine(value => Number.isFinite(Date.parse(value)), 'Date invalide'),
   session_type_id: z
     .string()
     .uuid('Type de séance invalide')
@@ -12,6 +13,7 @@ export const consultationSchema = z.object({
     .nullable(),
   reason: z
     .string()
+    .trim()
     .min(1, 'Le motif de consultation est requis')
     .max(500, 'Le motif ne peut pas dépasser 500 caractères'),
   anamnesis: z
@@ -24,6 +26,9 @@ export const consultationSchema = z.object({
     .max(10000, 'L\'examen ne peut pas dépasser 10000 caractères')
     .optional()
     .or(z.literal('')),
+  treatment: z.string().max(10000, 'Le traitement ne peut pas dépasser 10000 caractères').optional(),
+  pain_map: z.string().nullish(),
+  visit_context: z.string().nullish(),
   advice: z
     .string()
     .max(10000, 'Les conseils ne peuvent pas dépasser 10000 caractères')

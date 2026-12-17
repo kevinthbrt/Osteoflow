@@ -40,6 +40,7 @@ type ConsultationField =
   | 'reason'
   | 'anamnesis'
   | 'examination'
+  | 'treatment'
   | 'advice'
 
 type MappableField = PatientField | ConsultationField | '__ignore__'
@@ -71,6 +72,7 @@ const CONSULTATION_FIELDS: FieldDefinition[] = [
   { key: 'reason', label: 'Motif de consultation' },
   { key: 'anamnesis', label: 'Anamnese' },
   { key: 'examination', label: 'Examen clinique' },
+  { key: 'treatment', label: 'Traitement' },
   { key: 'advice', label: 'Conseils' },
 ]
 
@@ -202,7 +204,8 @@ const COLUMN_ALIASES: Record<string, MappableField> = {
   recommandations: 'advice',
   'conseils post-seance': 'advice',
   'conseils post-séance': 'advice',
-  traitement: 'advice',
+  traitement: 'treatment',
+  treatment: 'treatment',
 }
 
 type ImportStep = 'upload' | 'mapping' | 'importing' | 'done'
@@ -735,6 +738,7 @@ export default function ImportPage() {
         const consultDateRaw = getValue('consultation_date')
         const anamnesisVal = getValue('anamnesis')
         const examinationVal = getValue('examination')
+        const treatmentVal = getValue('treatment')
         const adviceVal = getValue('advice')
 
         // Only create consultation if there's at least a reason or a date
@@ -753,6 +757,7 @@ export default function ImportPage() {
 
           if (anamnesisVal) consultation.anamnesis = anamnesisVal
           if (examinationVal) consultation.examination = examinationVal
+          if (treatmentVal) consultation.treatment = treatmentVal
           if (adviceVal) consultation.advice = adviceVal
 
           try {
