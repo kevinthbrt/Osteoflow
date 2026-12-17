@@ -53,6 +53,13 @@ describe('buildAnamnesisSummary', () => {
     expect(summary.redFlagHints).toEqual(['Amaigrissement de 5 kg en 2 mois'])
   })
 
+  it('distingue la douleur qui réveille de la douleur au réveil', () => {
+    const summary = buildAnamnesisSummary(
+      base({ history: { items: ['Apparition il y a 3 jours, au réveil', 'Réveillé la nuit par la douleur'] } }),
+    )
+    expect(summary.redFlagHints).toEqual(['Réveillé la nuit par la douleur'])
+  })
+
   it('ignore les éléments explicitement niés', () => {
     const summary = buildAnamnesisSummary(
       base({ history: { items: ['Douleur nocturne : absente', "Pas de fièvre"] } }),
