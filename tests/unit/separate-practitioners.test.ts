@@ -82,6 +82,16 @@ describe('profil séparé', () => {
     expect(isTitularSession(db)).toBe(false)
   })
 
+  it('reprend l’adresse du cabinet et donne un préfixe de facture distinct', () => {
+    db.prepare("UPDATE practitioners SET address = '3 rue des Lilas', city = 'Nantes', invoice_prefix = 'FACT' WHERE id = 'titulaire'").run()
+    const collab = addCollaborator()
+    const row = db.prepare('SELECT address, city, invoice_prefix FROM practitioners WHERE id = ?').get(collab.id)
+    expect(row).toEqual({ address: '3 rue des Lilas', city: 'Nantes', invoice_prefix: 'CC' })
+    const second = createSeparatePractitioner({ first_name: 'Chloé', last_name: 'Cordier', email: 'chloe@exemple.fr', password: 'secret-123' })
+    expect(second.ok).toBe(true)
+    expect((db.prepare("SELECT invoice_prefix FROM practitioners WHERE email = 'chloe@exemple.fr'").get() as { invoice_prefix: string }).invoice_prefix).toBe('CC2')
+  })
+
   it('exige que le titulaire protège son profil, et refuse un email déjà pris', () => {
     db.prepare("UPDATE practitioners SET password_hash = NULL WHERE id = 'titulaire'").run()
     expect(createSeparatePractitioner({ first_name: 'A', last_name: 'B', email: 'a@exemple.fr', password: 'secret-123' })).toMatchObject({ ok: false })

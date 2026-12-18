@@ -117,13 +117,14 @@ export function createSeparatePractitioner(
 
   const recoveryCode = generateRecoveryCode()
   const userId = generateUUID()
+  const id = generateUUID()
   const now = new Date().toISOString()
   db.prepare(
     `INSERT INTO practitioners (id, user_id, first_name, last_name, email, password_hash, owner_id,
        recovery_hash, retro_titular_id, retro_rate, retro_vat_rate, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
-    generateUUID(),
+    id,
     userId,
     firstName,
     lastName,
@@ -137,7 +138,28 @@ export function createSeparatePractitioner(
     now,
     now,
   )
+  // Le collaborateur exerce au cabinet du titulaire : on reprend l'adresse et
+  // le tarif, qu'il pourra modifier. Le préfixe de facture lui est propre, car
+  // deux praticiens au même préfixe produiraient le même numéro le même jour.
+  db.prepare(
+    `UPDATE practitioners SET
+       (practice_name, address, city, postal_code, default_rate, country) =
+       (SELECT practice_name, address, city, postal_code, default_rate, country FROM practitioners WHERE id = ?),
+       invoice_prefix = ?
+     WHERE id = ?`,
+  ).run(titularCabinet, uniqueInvoicePrefix(firstName, lastName, db), id)
   return { ok: true, userId, recoveryCode }
+}
+
+/** Initiales du praticien (« JM »), suivies d'un chiffre si elles sont déjà prises. */
+export function uniqueInvoicePrefix(firstName: string, lastName: string, db: DB = getDatabase()): string {
+  const letters = (value: string) => value.normalize('NFD').replace(/[^A-Za-z]/g, '').toUpperCase()
+  const base = `${letters(firstName).slice(0, 1)}${letters(lastName).slice(0, 1)}` || 'COLLAB'
+  const taken = new Set(
+    (db.prepare('SELECT upper(invoice_prefix) AS p FROM practitioners WHERE invoice_prefix IS NOT NULL').all() as Array<{ p: string }>).map((r) => r.p),
+  )
+  if (!taken.has(base)) return base
+  for (let i = 2; ; i++) if (!taken.has(`${base}${i}`)) return `${base}${i}`
 }
 
 export function cleanRate(value: unknown): number | null {
