@@ -85,7 +85,13 @@ export async function PATCH(request: Request) {
   const denied = await guard()
   if (denied) return denied
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
-  const { updateRetrocessionSettings } = await import('@/lib/practitioners/separate')
+  const { updateRetrocessionSettings, setSeparateArchived } = await import('@/lib/practitioners/separate')
+  if (typeof body.archived === 'boolean') {
+    if (!setSeparateArchived(String(body.id ?? ''), body.archived)) {
+      return NextResponse.json({ error: 'Praticien introuvable' }, { status: 404 })
+    }
+    return NextResponse.json({ success: true })
+  }
   const ok = updateRetrocessionSettings(String(body.id ?? ''), {
     retro_rate: body.retro_rate,
     retro_vat_rate: body.retro_vat_rate,

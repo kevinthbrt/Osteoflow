@@ -18,7 +18,9 @@ import {
   createSeparatePractitioner,
   deleteSeparatePractitioner,
   isTitularSession,
+  listSeparatePractitioners,
   resetWithRecoveryCode,
+  setSeparateArchived,
 } from '@/lib/practitioners/separate'
 import { getPairingCode, ownerForPairingCode } from '@/lib/doctolib/server'
 import { readAgenda, syncAgenda } from '@/lib/doctolib/agenda'
@@ -196,6 +198,33 @@ describe('profil séparé', () => {
     await lock.POST()
     expect(db.prepare("SELECT value FROM app_config WHERE key = 'current_user_id'").get()).toBeUndefined()
     expect(db.prepare("SELECT value FROM app_config WHERE key = 'locked_user_id'").get()).toEqual({ value: 'u-titulaire' })
+  })
+
+  it('archive le profil d’un collaborateur qui part, sans rien effacer', async () => {
+    const collab = addCollaborator({ share_patients: true })
+    db.prepare("INSERT INTO patients (id, practitioner_id, gender, first_name, last_name, birth_date, phone) VALUES ('p-c', ?, 'M', 'Hugo', 'Martin', '1985-01-01', '0600000001')").run(collab.id)
+    db.prepare("INSERT INTO patients (id, practitioner_id, gender, first_name, last_name, birth_date, phone) VALUES ('p-t', 'titulaire', 'F', 'Léa', 'Bernard', '1990-01-01', '0600000000')").run()
+
+    // L'export du collaborateur ne contient que ses patients, même partagés.
+    login(collab.user_id)
+    const { buildDatasetCsv } = await import('@/lib/export/build-export')
+    const csv = buildDatasetCsv({ dataset: 'patients', fields: ['last_name'] } as never, collab.id)
+    expect(JSON.stringify(csv)).toContain('Martin')
+    expect(JSON.stringify(csv)).not.toContain('Bernard')
+
+    login('u-titulaire')
+    expect(setSeparateArchived(collab.id, true)).toBe(true)
+    expect(listSeparatePractitioners()[0].archived_at).toBeTruthy()
+    expect(db.prepare('SELECT share_patients FROM practitioners WHERE id = ?').get(collab.id)).toEqual({ share_patients: 0 })
+    expect(db.prepare("SELECT COUNT(*) AS n FROM patients WHERE id = 'p-c'").get()).toEqual({ n: 1 })
+
+    db.prepare("INSERT OR REPLACE INTO app_config (key, value) VALUES ('license_expires_at', '2099-01-01T00:00:00Z')").run()
+    const { POST } = await import('@/app/api/auth/login/route')
+    const res = await (await POST(new Request('http://x', { method: 'POST', body: JSON.stringify({ email: 'camille@exemple.fr', password: 'secret-123' }) }))).json()
+    expect(res.data.user).toBeNull()
+
+    expect(setSeparateArchived(collab.id, false)).toBe(true)
+    expect(listSeparatePractitioners()[0].archived_at).toBeNull()
   })
 
   it('ne supprime qu’un profil vide', () => {

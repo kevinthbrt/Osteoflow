@@ -19,6 +19,7 @@ interface Collaborator {
   share_patients: number
   password_temporary: number
   patient_count: number
+  archived_at: string | null
 }
 
 const VAT_OPTIONS = [
@@ -115,6 +116,23 @@ export function CollaboratorsTab() {
     load()
   }
 
+  const [leaving, setLeaving] = useState<Collaborator | null>(null)
+
+  const setArchived = async (c: Collaborator, archived: boolean) => {
+    const res = await fetch('/api/practitioners/separate', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: c.id, archived }),
+    })
+    if (!res.ok) {
+      toast({ variant: 'destructive', title: 'Erreur', description: 'Impossible de modifier ce profil.' })
+      return
+    }
+    setLeaving(null)
+    toast({ variant: 'success', title: archived ? 'Profil archivé' : 'Profil réactivé' })
+    load()
+  }
+
   const remove = async (c: Collaborator) => {
     if (!window.confirm(`Supprimer le profil de ${c.first_name} ${c.last_name} ?`)) return
     const res = await fetch('/api/practitioners/separate', {
@@ -183,6 +201,24 @@ export function CollaboratorsTab() {
             </p>
           )}
           {list.map((c) => {
+            if (c.archived_at) {
+              return (
+                <div key={c.id} className="flex items-center justify-between gap-3 rounded-xl border border-dashed p-4">
+                  <div className="min-w-0">
+                    <p className="font-medium text-muted-foreground">
+                      {c.first_name} {c.last_name}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      Parti le {new Date(c.archived_at.replace(' ', 'T') + 'Z').toLocaleDateString('fr-FR')} · {c.patient_count} dossier
+                      {c.patient_count > 1 ? 's' : ''} conservé{c.patient_count > 1 ? 's' : ''}, plus de connexion possible
+                    </p>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => setArchived(c, false)}>
+                    Réactiver
+                  </Button>
+                </div>
+              )
+            }
             const draft = drafts[c.id] ?? { rate: '', vat: '0' }
             const dirty = draft.rate !== (c.retro_rate === null ? '' : String(c.retro_rate)) || draft.vat !== String(c.retro_vat_rate ?? 0)
             return (
@@ -201,15 +237,15 @@ export function CollaboratorsTab() {
                       </span>
                     ) : null}
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => remove(c)}
-                    disabled={c.patient_count > 0}
-                    title={c.patient_count > 0 ? 'Un profil qui contient des patients ne peut pas être supprimé' : 'Supprimer ce profil'}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  {c.patient_count > 0 ? (
+                    <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setLeaving(c)}>
+                      Départ du cabinet
+                    </Button>
+                  ) : (
+                    <Button variant="ghost" size="icon" onClick={() => remove(c)} title="Supprimer ce profil">
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  )}
                 </div>
                 <div className="mt-4 grid gap-3 sm:grid-cols-[140px_1fr_auto] sm:items-end">
                   <div className="space-y-1.5">
@@ -335,6 +371,35 @@ export function CollaboratorsTab() {
           </div>
           <DialogFooter>
             <Button onClick={() => setCodes(null)}>C&apos;est noté</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!leaving} onOpenChange={(open) => !open && setLeaving(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Départ de {leaving?.first_name} {leaving?.last_name}
+            </DialogTitle>
+            <DialogDescription>Son profil est archivé : rien n&apos;est effacé.</DialogDescription>
+          </DialogHeader>
+          <ol className="list-decimal space-y-2 pl-5 text-sm">
+            <li>
+              <span className="font-medium">Avant de partir</span>, il exporte ses dossiers depuis son propre profil :
+              Paramètres, onglet Export (patients, séances, factures). L&apos;export ne contient que ses patients.
+            </li>
+            <li>
+              <span className="font-medium">Clôturez ses derniers mois de rétrocession</span> dans Comptabilité, onglet Recettes.
+              Ils restent visibles après l&apos;archivage.
+            </li>
+            <li>
+              <span className="font-medium">Une fois archivé</span>, il ne peut plus se connecter et ses dossiers ne vous sont plus
+              partagés. Ils restent sur le poste pour la durée de conservation légale, et vous pouvez le réactiver à tout moment.
+            </li>
+          </ol>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setLeaving(null)}>Annuler</Button>
+            <Button onClick={() => leaving && setArchived(leaving, true)}>Archiver le profil</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

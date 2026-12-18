@@ -24,9 +24,10 @@ export async function POST(request: Request) {
         password_hash: string | null
         owner_id: string | null
         password_temporary: number | null
+        archived_at?: string | null
       } | undefined
 
-    if (!practitioner) {
+    if (!practitioner || practitioner.archived_at) {
       return NextResponse.json({
         data: { user: null },
         error: { message: 'Identifiants incorrects' },

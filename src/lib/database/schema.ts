@@ -1139,6 +1139,8 @@ export function runMigrations(db: { exec: (sql: string) => void; pragma: (sql: s
   addPractCol('password_temporary', 'INTEGER NOT NULL DEFAULT 0')
   // Dossiers patients partagés entre le collaborateur et son titulaire.
   addPractCol('share_patients', 'INTEGER NOT NULL DEFAULT 0')
+  // Collaborateur parti : il ne se connecte plus, ses données restent.
+  addPractCol('archived_at', 'TEXT')
   db.exec(RETROCESSION_SQL)
 
   // Correspondance entre les identifiants d'un logiciel d'origine (OsteoTools…)

@@ -58,6 +58,7 @@ export interface Collaborator {
   retro_titular_id: string | null
   retro_rate: number | null
   retro_vat_rate: number | null
+  archived_at?: string | null
 }
 
 export interface StatementRow {
@@ -104,7 +105,7 @@ export function collaboratorRevenue(collaborator: Collaborator, year: number, mo
 export function getCollaborator(id: string, db: DB = getDatabase()): Collaborator | null {
   return (
     (db
-      .prepare('SELECT id, first_name, last_name, owner_id, retro_titular_id, retro_rate, retro_vat_rate FROM practitioners WHERE id = ? AND retro_titular_id IS NOT NULL')
+      .prepare('SELECT id, first_name, last_name, owner_id, retro_titular_id, retro_rate, retro_vat_rate, archived_at FROM practitioners WHERE id = ? AND retro_titular_id IS NOT NULL')
       .get(id) as Collaborator | undefined) ?? null
   )
 }
@@ -115,7 +116,7 @@ export function collaboratorsOf(titularCabinetIds: string[], db: DB = getDatabas
   const ph = titularCabinetIds.map(() => '?').join(',')
   return db
     .prepare(
-      `SELECT id, first_name, last_name, owner_id, retro_titular_id, retro_rate, retro_vat_rate
+      `SELECT id, first_name, last_name, owner_id, retro_titular_id, retro_rate, retro_vat_rate, archived_at
        FROM practitioners WHERE retro_titular_id IN (${ph}) ORDER BY last_name, first_name`,
     )
     .all(...titularCabinetIds) as Collaborator[]
@@ -162,7 +163,8 @@ export function monthsForCollaborator(
       collaborator.retro_rate ?? 0,
       collaborator.retro_vat_rate ?? 0,
     )
-    const isCurrent = year === currentYear && month === currentMonth
+    // Un collaborateur parti n'a plus de mois « en cours » sans encaissement.
+    const isCurrent = year === currentYear && month === currentMonth && !collaborator.archived_at
     if (!isCurrent && amounts.base === 0) continue
     months.push({
       ...amounts,

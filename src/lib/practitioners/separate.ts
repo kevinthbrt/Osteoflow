@@ -33,6 +33,8 @@ export interface SeparatePractitioner {
   share_patients: number
   password_temporary: number
   patient_count: number
+  /** Date de départ : profil archivé, plus de connexion, données conservées. */
+  archived_at: string | null
 }
 
 const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -87,11 +89,11 @@ export function listSeparatePractitioners(db: DB = getDatabase()): SeparatePract
   return db
     .prepare(
       `SELECT p.id, p.user_id, p.first_name, p.last_name, p.email, p.retro_rate, p.retro_vat_rate,
-              p.share_patients, p.password_temporary,
+              p.share_patients, p.password_temporary, p.archived_at,
               (SELECT COUNT(*) FROM patients WHERE practitioner_id = p.id) AS patient_count
        FROM practitioners p
        WHERE p.owner_id IS NOT NULL AND p.owner_id != ?
-       ORDER BY p.last_name, p.first_name`,
+       ORDER BY p.archived_at IS NOT NULL, p.last_name, p.first_name`,
     )
     .all(primary) as SeparatePractitioner[]
 }
@@ -262,6 +264,25 @@ export function deleteSeparatePractitioner(practitionerId: string, db: DB = getD
   })
   tx()
   return { ok: true }
+}
+
+/**
+ * Départ d'un collaborateur : son profil est archivé. Il ne peut plus se
+ * connecter et ses dossiers ne sont plus partagés, mais rien n'est effacé :
+ * dossiers patients (durée de conservation légale), factures et relevés de
+ * rétrocession restent sur le poste. Le titulaire peut le réactiver.
+ */
+export function setSeparateArchived(practitionerId: string, archived: boolean, db: DB = getDatabase()): boolean {
+  const target = db.prepare('SELECT owner_id FROM practitioners WHERE id = ?').get(practitionerId) as
+    | { owner_id: string | null }
+    | undefined
+  if (!target || !isSeparateOwner(target.owner_id, db)) return false
+  if (archived) {
+    db.prepare("UPDATE practitioners SET archived_at = datetime('now'), share_patients = 0 WHERE owner_id = ?").run(target.owner_id)
+  } else {
+    db.prepare('UPDATE practitioners SET archived_at = NULL WHERE owner_id = ?').run(target.owner_id)
+  }
+  return true
 }
 
 /**

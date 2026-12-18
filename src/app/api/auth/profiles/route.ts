@@ -18,7 +18,7 @@ export async function GET() {
     const verified = isSessionVerified()
     const separateProfiles = hasSeparateProfiles(db)
     const rows = db
-      .prepare('SELECT id, user_id, first_name, last_name, email, practice_name, password_hash, owner_id FROM practitioners ORDER BY last_name, first_name')
+      .prepare('SELECT id, user_id, first_name, last_name, email, practice_name, password_hash, owner_id FROM practitioners WHERE archived_at IS NULL ORDER BY last_name, first_name')
       .all() as Array<{
       id: string
       user_id: string
