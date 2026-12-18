@@ -42,9 +42,11 @@ interface Props {
   consultationId: string | null
   onClose: () => void
   onOpenInvoice?: (invoiceId: string) => void
+  /** Séance faite par l'autre praticien (dossiers partagés) : lecture seule. */
+  partnerAuthor?: string | null
 }
 
-export function ConsultationModal({ consultationId, onClose, onOpenInvoice }: Props) {
+export function ConsultationModal({ consultationId, onClose, onOpenInvoice, partnerAuthor }: Props) {
   const [consultation, setConsultation] = useState<any>(null)
   const [attachments, setAttachments] = useState<any[]>([])
   const [survey, setSurvey] = useState<any>(null)
@@ -79,7 +81,7 @@ export function ConsultationModal({ consultationId, onClose, onOpenInvoice }: Pr
   }, [consultationId])
 
   const patient = consultation?.patient
-  const invoice = consultation?.invoices?.[0]
+  const invoice = partnerAuthor ? undefined : consultation?.invoices?.[0]
 
   return (
     <Dialog open={!!consultationId} onOpenChange={(open) => { if (!open) onClose() }}>
@@ -108,6 +110,11 @@ export function ConsultationModal({ consultationId, onClose, onOpenInvoice }: Pr
                     </p>
                   )}
                 </div>
+                {partnerAuthor ? (
+                  <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
+                    Séance de {partnerAuthor} · lecture seule
+                  </span>
+                ) : (
                 <div className="flex gap-2 shrink-0">
                   <Button variant="outline" size="sm" asChild>
                     <Link href={`/communication?consultationId=${consultationId}`}>
@@ -122,6 +129,7 @@ export function ConsultationModal({ consultationId, onClose, onOpenInvoice }: Pr
                     </Link>
                   </Button>
                 </div>
+                )}
               </div>
             </DialogHeader>
 

@@ -1,5 +1,5 @@
 import { getDatabase } from '@/lib/database/connection'
-import { getActiveCabinetId, getScopeCabinetIds } from '@/lib/database/cabinet-scope'
+import { getActiveCabinetId, getActiveOwnerId, getCabinetIdsOfOwner, getOwnerOfCabinet, getScopeCabinetIds, ownerScopedKey } from '@/lib/database/cabinet-scope'
 import { localDay, matchPatient, parseDoctolibAppointments, type DoctolibAppointment, type MatchablePatient } from '@/lib/doctolib/import'
 
 /**
@@ -55,8 +55,9 @@ export interface SyncSummary {
   firstReviewDate: string | null
 }
 
+// Agenda propre à chaque praticien du poste (voir ownerScopedKey).
 function read<T>(key: string, fallback: T): T {
-  const row = getDatabase().prepare('SELECT value FROM app_config WHERE key = ?').get(key) as { value: string } | undefined
+  const row = getDatabase().prepare('SELECT value FROM app_config WHERE key = ?').get(ownerScopedKey(key)) as { value: string } | undefined
   if (!row) return fallback
   try {
     return JSON.parse(row.value) as T
@@ -66,7 +67,7 @@ function read<T>(key: string, fallback: T): T {
 }
 
 function write(key: string, value: unknown) {
-  getDatabase().prepare('INSERT OR REPLACE INTO app_config (key, value) VALUES (?, ?)').run(key, JSON.stringify(value))
+  getDatabase().prepare('INSERT OR REPLACE INTO app_config (key, value) VALUES (?, ?)').run(ownerScopedKey(key), JSON.stringify(value))
 }
 
 export function todayLocal(): string {
@@ -116,18 +117,37 @@ interface PatientRow extends MatchablePatient {
  */
 function loadPatients(): PatientRow[] {
   const db = getDatabase()
-  const scope = getScopeCabinetIds('patients', db)
+  const scope = workingCabinet(db) ? getScopeCabinetIds('patients', db) : ownerCabinets(db)
   const base = 'SELECT id, practitioner_id, first_name, last_name, birth_date FROM patients WHERE archived_at IS NULL'
   if (!scope.length) return db.prepare(base).all() as PatientRow[]
   return db.prepare(`${base} AND practitioner_id IN (${scope.map(() => '?').join(',')})`).all(...scope) as PatientRow[]
 }
 
+/**
+ * Cabinet actif, s'il appartient au praticien dont on traite l'agenda. Sur un
+ * poste partagé, l'extension du titulaire peut envoyer son agenda pendant
+ * qu'un collaborateur est connecté : rien ne doit alors rejoindre la journée
+ * ni les dossiers du collaborateur.
+ */
+function workingCabinet(db: ReturnType<typeof getDatabase>): string | null {
+  const active = getActiveCabinetId(db)
+  if (!active) return null
+  return getOwnerOfCabinet(active, db) === getActiveOwnerId(db) ? active : null
+}
+
+/** Cabinets du praticien dont on traite l'agenda. */
+function ownerCabinets(db: ReturnType<typeof getDatabase>): string[] {
+  const owner = getActiveOwnerId(db)
+  return owner ? getCabinetIdsOfOwner(owner, db) : []
+}
+
 /** Patients déjà dans Ma journée du cabinet actif ce jour-là. */
 function planPatientIds(date: string): Set<string> {
   const db = getDatabase()
-  const cabinet = getActiveCabinetId(db)
-  const rows = (cabinet
-    ? db.prepare('SELECT patient_id FROM daily_plan_items WHERE plan_date = ? AND practitioner_id = ?').all(date, cabinet)
+  const cabinet = workingCabinet(db)
+  const cabinets = cabinet ? [cabinet] : ownerCabinets(db)
+  const rows = (cabinets.length
+    ? db.prepare(`SELECT patient_id FROM daily_plan_items WHERE plan_date = ? AND practitioner_id IN (${cabinets.map(() => '?').join(',')})`).all(date, ...cabinets)
     : db.prepare('SELECT patient_id FROM daily_plan_items WHERE plan_date = ?').all(date)) as Array<{ patient_id: string }>
   return new Set(rows.map((row) => row.patient_id))
 }
@@ -199,7 +219,7 @@ export function syncAgenda(input: { start: string; end: string; appointments: un
   const daysAdded = new Set<string>()
   // Les patients reconnus rejoignent Ma journée du cabinet actif ; sans
   // cabinet actif (session verrouillée), tout attend la validation.
-  const cabinet = getActiveCabinetId(db)
+  const cabinet = workingCabinet(db)
   if (cabinet && isAutoAddEnabled()) {
     const insert = db.prepare(
       "INSERT INTO daily_plan_items (practitioner_id, patient_id, plan_date, position, status) VALUES (?, ?, ?, ?, 'pending') RETURNING id"

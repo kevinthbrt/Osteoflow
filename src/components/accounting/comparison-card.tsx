@@ -42,6 +42,7 @@ export default function ComparisonCard({
   practice,
   baselineRevenue,
   baselineMonthlyDraw,
+  retrocessionIncome,
 }: {
   year: number
   settings: FinanceSettings
@@ -49,6 +50,8 @@ export default function ComparisonCard({
   practice: PracticeContext
   baselineRevenue: number
   baselineMonthlyDraw: number
+  /** Rétrocessions perçues, inchangées quand on fait varier ses propres recettes. */
+  retrocessionIncome?: { ht: number; vat: number }
 }) {
   const [mode, setMode] = useState<'revenue' | 'patients'>('revenue')
   const [deltaPercent, setDeltaPercent] = useState(0)
@@ -78,8 +81,9 @@ export default function ComparisonCard({
         revenue: simulatedRevenue,
         expenses,
         monthsElapsed: 12,
+        retrocessionIncome,
       }),
-    [year, settings, simulatedRevenue, expenses],
+    [year, settings, simulatedRevenue, expenses, retrocessionIncome],
   )
 
   const newPatientsPerWeek =

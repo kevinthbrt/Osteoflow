@@ -10,4 +10,5 @@ export const TUTORIALS = {
   tableauDeBord: '/tutorials/tableau-de-bord',
   onglets: '/tutorials/onglets-et-recherche',
   consultation: '/tutorials/consultation',
+  collaborateur: '/tutorials/accueillir-un-collaborateur',
 } as const

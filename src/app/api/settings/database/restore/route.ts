@@ -10,6 +10,14 @@ export async function POST(request: Request) {
   const authError = checkLocalApiToken(request)
   if (authError) return authError
 
+  // Poste partagé : la base contient les dossiers de tous les praticiens.
+  // Seul le titulaire la sauvegarde ou la restaure.
+  const { hasSeparateProfiles } = await import('@/lib/database/cabinet-scope')
+  const { isTitularSession } = await import('@/lib/practitioners/separate')
+  if (hasSeparateProfiles() && !isTitularSession()) {
+    return NextResponse.json({ error: 'Réservé au titulaire du poste.' }, { status: 403 })
+  }
+
   try {
     const formData = await request.formData()
     const file = formData.get('file') as File | null

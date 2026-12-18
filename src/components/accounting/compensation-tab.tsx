@@ -59,6 +59,11 @@ interface SimulationResponse {
     monthsElapsed: number
     revenueToDate: number
     annualisedRevenue: number
+    retrocessionToDate?: number
+    retrocessionPaidOut?: number
+    retrocessionPending?: number
+    retrocessionOutAnnual?: number
+    retrocessionIncome?: { ht: number; vat: number }
     month: number
     monthRevenue: number
     expenseCount: number
@@ -172,15 +177,23 @@ export default function CompensationTab({
 
   // Décaissements annuels hors Urssaf courante et impôt (charges payées,
   // régularisation, Madelin/PER), reconstitués par identité de trésorerie.
+  // Rétrocession perçue (titulaire) : un encaissement en plus des honoraires,
+  // affiché sur sa propre ligne. Reversée (collaborateur) : une charge, isolée
+  // elle aussi pour que chacun voie ce qu'elle pèse.
+  const annualRetroIn = context?.retrocessionIncome ? context.retrocessionIncome.ht + context.retrocessionIncome.vat : 0
+  const annualRetroOut = context?.retrocessionOutAnnual ?? 0
   const annualCashCharges =
     simulation && context
-      ? context.annualisedRevenue -
+      ? context.annualisedRevenue +
+        annualRetroIn -
         simulation.vat.due -
         simulation.social.total -
         simulation.incomeTax.attributableToActivity -
         simulation.availableIncome
       : 0
   const monthlyCashCharges = annualCashCharges / 12
+  const monthlyRetroIn = annualRetroIn / 12
+  const monthlyRetroOut = annualRetroOut / 12
   // Charges décaissées ordinaires = décaissements totaux moins ce qui est déjà
   // affiché sur sa propre ligne (régularisation, cotisations facultatives).
   const paidExpensesOnly = simulation
@@ -208,7 +221,7 @@ export default function CompensationTab({
   // Le virement pro → perso contient donc la provision d'impôt, à garder de
   // côté une fois arrivée sur le perso.
   const grossTransfer =
-    monthRevenue - monthlyCashCharges - monthSocial - monthVat - monthSafety
+    monthRevenue + monthlyRetroIn - monthlyCashCharges - monthSocial - monthVat - monthSafety
   const monthDraw = grossTransfer - monthIr
 
   // Même distinction en vue annuelle : le virement pro → perso moyen contient
@@ -271,6 +284,13 @@ export default function CompensationTab({
                     ? 'Abattement forfaitaire de 34 % : vos charges réelles n’entrent pas dans le calcul.'
                     : 'Vos charges réelles sont déduites du bénéfice imposable.'}
                 </p>
+                {form.regime === 'micro_bnc' && annualRetroOut > 0 && (
+                  <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                    Ici, la rétrocession réduit ce qu’il vous reste, mais pas votre bénéfice imposable : en micro-BNC,
+                    l’abattement de 34 % est censé couvrir toutes vos charges. Faites confirmer par votre comptable la façon
+                    de déclarer vos recettes et votre rétrocession.
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -604,9 +624,15 @@ export default function CompensationTab({
                   </div>
                   <div className="space-y-2 text-sm">
                     <ProvisionLine label="Encaissé" amount={monthRevenue} />
+                    {monthlyRetroIn > 0 && (
+                      <ProvisionLine label="Rétrocession perçue (moyenne mensuelle)" amount={monthlyRetroIn} />
+                    )}
+                    {monthlyRetroOut > 0 && (
+                      <ProvisionLine label="Rétrocession reversée (moyenne mensuelle)" amount={-monthlyRetroOut} />
+                    )}
                     <ProvisionLine
-                      label="Charges (moyenne mensuelle)"
-                      amount={-monthlyCashCharges}
+                      label={monthlyRetroOut > 0 ? 'Autres charges (moyenne mensuelle)' : 'Charges (moyenne mensuelle)'}
+                      amount={-(monthlyCashCharges - monthlyRetroOut)}
                     />
                     <ProvisionLine label="Urssaf à provisionner" amount={-monthSocial} />
                     {monthVat > 0 && (
@@ -681,6 +707,18 @@ export default function CompensationTab({
                       {context.monthsElapsed < 12 && (
                         <p className="text-[11px] text-white/60">
                           {formatCurrency(context.revenueToDate)} encaissés à ce jour
+                        </p>
+                      )}
+                      {(context.retrocessionToDate ?? 0) > 0 && (
+                        <p className="text-[11px] text-white/60">
+                          + {formatCurrency(context.retrocessionToDate ?? 0)} de rétrocessions perçues (HT)
+                        </p>
+                      )}
+                      {(context.retrocessionPaidOut ?? 0) > 0 && (
+                        <p className="text-[11px] text-white/60">
+                          - {formatCurrency(context.retrocessionPaidOut ?? 0)} de rétrocession reversée, comptée en charge
+                          {(context.retrocessionPending ?? 0) > 0 &&
+                            ` (dont ${formatCurrency(context.retrocessionPending ?? 0)} pas encore clôturés)`}
                         </p>
                       )}
                     </div>
@@ -953,6 +991,7 @@ export default function CompensationTab({
               expenses={context.expenses}
               practice={context.practice}
               baselineRevenue={context.annualisedRevenue}
+              retrocessionIncome={context.retrocessionIncome}
               baselineMonthlyDraw={simulation.recommendedMonthlyDraw}
             />
           )}

@@ -147,7 +147,12 @@ export async function GET() {
       monthly_breakdown: monthlyBreakdown,
     }
 
-    return NextResponse.json({ settings, computed, revenue })
+    // Collaborateur : ce qu'il garde une fois la rétrocession reversée.
+    const { getCollaborator } = await import('@/lib/finance/retrocession')
+    const collaborator = getCollaborator(practitioner.id)
+    const retrocession = collaborator?.retro_rate ? { rate: collaborator.retro_rate } : null
+
+    return NextResponse.json({ settings, computed, revenue, retrocession })
   } catch (error) {
     console.error('[objectives GET]', error)
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 })

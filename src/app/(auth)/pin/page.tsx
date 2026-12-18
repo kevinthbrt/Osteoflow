@@ -12,7 +12,8 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { useToast } from '@/hooks/use-toast'
-import { Loader2, Delete, LogOut, Lock } from 'lucide-react'
+import { Loader2, Delete, LogOut, Lock, UserRound } from 'lucide-react'
+import Link from 'next/link'
 
 const MAX_ATTEMPTS = 5
 
@@ -26,6 +27,20 @@ function PinPageInner() {
   const { toast } = useToast()
 
   const isUnlockMode = searchParams.get('mode') === 'unlock'
+  // Poste partagé avec un collaborateur : chacun déverrouille avec son mot de
+  // passe, et le collaborateur entre sans connaître le code PIN du titulaire.
+  const [separateProfiles, setSeparateProfiles] = useState(false)
+
+  useEffect(() => {
+    fetch('/api/auth/profiles')
+      .then((r) => r.json())
+      .then((d: { separate_profiles?: boolean }) => {
+        if (!d.separate_profiles) return
+        if (isUnlockMode) router.replace('/login?mode=lock')
+        else setSeparateProfiles(true)
+      })
+      .catch(() => {})
+  }, [isUnlockMode, router])
 
   useEffect(() => {
     fetch('/api/license')
@@ -184,6 +199,16 @@ function PinPageInner() {
             <div className="flex justify-center">
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
+          )}
+
+          {separateProfiles && (
+            <Link
+              href="/login"
+              className="w-full text-sm text-muted-foreground hover:text-foreground flex items-center justify-center gap-2 py-1 transition-colors"
+            >
+              <UserRound className="h-3.5 w-3.5" />
+              Collaborateur : se connecter avec votre mot de passe
+            </Link>
           )}
 
           <button

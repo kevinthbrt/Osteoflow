@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { isValidPairingCode, recordExtensionSeen } from '@/lib/doctolib/server'
+import { ownerForPairingCode, recordExtensionSeen } from '@/lib/doctolib/server'
+import { withOwner } from '@/lib/database/cabinet-scope'
 
 export const dynamic = 'force-dynamic'
 
@@ -9,7 +10,9 @@ export const dynamic = 'force-dynamic'
  * afficher « Extension connectée ».
  */
 export async function POST(request: Request) {
-  if (!isValidPairingCode(request.headers.get('x-osteoflow-token'))) {
+  // Le code désigne le praticien : le signe de vie est noté dans son profil.
+  const owner = ownerForPairingCode(request.headers.get('x-osteoflow-token'))
+  if (!owner) {
     return NextResponse.json({ error: 'Code d’appairage incorrect' }, { status: 401 })
   }
   let version: unknown = null
@@ -18,6 +21,6 @@ export async function POST(request: Request) {
   } catch {
     // Corps facultatif
   }
-  recordExtensionSeen(version)
+  withOwner(owner, () => recordExtensionSeen(version))
   return NextResponse.json({ ok: true, app: 'myosteoflow' })
 }

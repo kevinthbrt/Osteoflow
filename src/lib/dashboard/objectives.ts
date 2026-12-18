@@ -26,6 +26,8 @@ export interface ObjectivesData {
     this_year: number
     monthly_breakdown?: Array<{ month: number; actual: number; manual: number; total: number }>
   }
+  /** Collaborateur : taux de rétrocession reversé au titulaire. */
+  retrocession?: { rate: number } | null
 }
 
 export type PaceStatus = 'ahead' | 'on_track' | 'behind'

@@ -2,6 +2,7 @@
 
 import { Button } from '@/components/ui/button'
 import { HardDriveDownload } from 'lucide-react'
+import { usePracticeRole } from '@/hooks/use-practice-role'
 
 /**
  * Bouton de sauvegarde placé à côté de la cloche de notifications.
@@ -9,6 +10,8 @@ import { HardDriveDownload } from 'lucide-react'
  * qui rappelle qu'il est interdit de déposer la sauvegarde sur un cloud.
  */
 export function BackupButton() {
+  // Poste partagé : la sauvegarde est l'affaire du titulaire.
+  if (usePracticeRole()?.role === 'collaborator') return null
   return (
     <Button
       variant="ghost"

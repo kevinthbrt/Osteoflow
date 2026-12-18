@@ -56,7 +56,13 @@ export default async function PatientPage({ params, searchParams }: PatientPageP
   const isBirthday =
     today.getMonth() === birthDate.getMonth() && today.getDate() === birthDate.getDate()
 
-  const allConsultations = (consultations || []) as ConsultationWithInvoices[]
+  // Séances de l'autre praticien (dossiers partagés) : lecture seule, et
+  // leurs factures restent dans sa comptabilité.
+  const { partnerAuthorOf } = await import('@/lib/database/cabinet-scope')
+  const allConsultations = ((consultations || []) as ConsultationWithInvoices[]).map((c) => {
+    const partner_author = partnerAuthorOf((c as { cabinet_id?: string | null }).cabinet_id)
+    return partner_author ? { ...c, invoices: [], partner_author } : c
+  })
   const allInvoices = allConsultations
     .flatMap((c) =>
       (c.invoices || []).map((inv) => ({ ...inv, consultation_date: c.date_time, consultation_id: c.id }))

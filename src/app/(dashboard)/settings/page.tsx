@@ -29,6 +29,8 @@ import { DEFAULT_REFERRAL_SOURCES } from '@/lib/patients/referral-sources'
 import { CustomClinicalContentTab } from '@/components/settings/custom-clinical-content-tab'
 import { ImportDataTab } from '@/components/settings/import-data-tab'
 import { ExportDataTab } from '@/components/settings/export-data-tab'
+import { CollaboratorsTab } from '@/components/settings/collaborators-tab'
+import { usePracticeRole } from '@/hooks/use-practice-role'
 import { localApiHeaders } from '@/lib/local-api-token'
 import { useDoctolibFeature } from '@/lib/doctolib/use-doctolib-feature'
 import { DoctolibSetupCard } from '@/components/doctolib/doctolib-setup-card'
@@ -180,6 +182,7 @@ const SETTINGS_NAV: {
       { value: 'profile', label: 'Coordonnées' },
       { value: 'invoices', label: 'Facturation' },
       { value: 'objectives', label: 'Objectifs' },
+      { value: 'collaborators', label: 'Collaborateurs' },
     ],
   },
   {
@@ -220,7 +223,11 @@ function SettingsPageInner() {
   const defaultTab = searchParams.get('tab') || 'profile'
   const [activeTab, setActiveTab] = useState(defaultTab)
   const doctolibVisible = useDoctolibFeature()
-  const settingsNav = doctolibVisible ? SETTINGS_NAV : SETTINGS_NAV.filter((c) => c.key !== 'integrations')
+  const practiceRole = usePracticeRole()
+  const settingsNav = (doctolibVisible ? SETTINGS_NAV : SETTINGS_NAV.filter((c) => c.key !== 'integrations')).map((c) =>
+    // Le code PIN et les collaborateurs sont l'affaire du titulaire du poste.
+    practiceRole?.role === 'collaborator' ? { ...c, items: c.items.filter((it) => it.value !== 'collaborators' && it.value !== 'security') } : c,
+  )
   const activeCategory = settingsNav.find((c) => c.items.some((i) => i.value === activeTab)) ?? settingsNav[0]
   const [practitioner, setPractitioner] = useState<Practitioner | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -2101,6 +2108,10 @@ function SettingsPageInner() {
           </div>
         </TabsContent>
 
+        <TabsContent value="collaborators">
+          <CollaboratorsTab />
+        </TabsContent>
+
         {/* Audit Log Tab */}
         <TabsContent value="audit">
           <AuditLogViewer />
@@ -2426,6 +2437,8 @@ function SettingsPageInner() {
  * Storage settings component for managing database location.
  */
 function StorageSettings() {
+  // Poste partagé : l'emplacement de la base concerne tous les praticiens.
+  const isCollaborator = usePracticeRole()?.role === 'collaborator'
   const [dbInfo, setDbInfo] = useState<{
     currentDir: string
     defaultDir: string
@@ -2503,6 +2516,8 @@ function StorageSettings() {
   if (isLoading) {
     return <Card><CardContent className="p-6"><Loader2 className="h-6 w-6 animate-spin mx-auto" /></CardContent></Card>
   }
+
+  if (isCollaborator) return <BackupRestoreSettings />
 
   return (
     <div className="space-y-6">
@@ -2584,6 +2599,7 @@ function StorageSettings() {
 }
 
 function BackupRestoreSettings() {
+  const isCollaborator = usePracticeRole()?.role === 'collaborator'
   const [isBackingUp, setIsBackingUp] = useState(false)
   const [isRestoring, setIsRestoring] = useState(false)
   const [reminderHour, setReminderHour] = useState(8)
@@ -2668,9 +2684,12 @@ function BackupRestoreSettings() {
           Sauvegarde et restauration
         </CardTitle>
         <CardDescription>
-          Sauvegardez vos données régulièrement pour éviter toute perte.
+          {isCollaborator
+            ? 'Cet ordinateur est partagé : la sauvegarde contient les dossiers de tous les praticiens du poste. C’est le titulaire qui la fait et qui peut la restaurer. Pour garder une copie de vos propres dossiers, utilisez l’onglet Export.'
+            : 'Sauvegardez vos données régulièrement pour éviter toute perte.'}
         </CardDescription>
       </CardHeader>
+      {!isCollaborator && (
       <CardContent className="space-y-4">
         <div className="flex flex-col sm:flex-row gap-3">
           <Button onClick={handleBackup} disabled={isBackingUp} variant="outline" className="gap-2">
@@ -2712,6 +2731,7 @@ function BackupRestoreSettings() {
           <p>🔒 Pour la confidentialité des données patients, ne déposez jamais votre sauvegarde sur un cloud (Google Drive, iCloud, Dropbox…). Utilisez un disque externe ou une clé USB.</p>
         </div>
       </CardContent>
+      )}
     </Card>
   )
 }

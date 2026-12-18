@@ -52,6 +52,8 @@ export interface ExportDataset {
   /** Intitulé de la date filtrée, affiché dans l'interface. */
   dateLabel?: string
   scope: ExportScope
+  /** Affiché seulement au titulaire qui accueille un collaborateur. */
+  titularOnly?: boolean
   /** Prédicat de cloisonnement cabinet ; `{ph}` reçoit les placeholders. */
   cabinetFilter: string
   /** Prédicat excluant les éléments archivés, si la table en a. */
@@ -257,6 +259,29 @@ export const EXPORT_DATASETS: ExportDataset[] = [
       { key: 'duration_years', label: "Durée d'amortissement (années)", sql: 'fixed_assets.duration_years', kind: 'number', preselected: true },
       { key: 'annual_depreciation', label: 'Amortissement annuel', sql: 'fixed_assets.amount_ht / NULLIF(fixed_assets.duration_years, 0)', kind: 'amount' },
       { key: 'notes', label: 'Notes', sql: 'fixed_assets.notes', kind: 'text' },
+    ],
+  },
+  {
+    key: 'retrocessions',
+    label: 'Rétrocessions perçues',
+    description: 'Les relevés mensuels clôturés de votre collaborateur : une recette à déclarer, avec sa TVA.',
+    from: `retrocession_statements
+      JOIN practitioners AS collaborator ON collaborator.id = retrocession_statements.collaborator_id`,
+    dateColumn: "printf('%04d-%02d-01', retrocession_statements.year, retrocession_statements.month)",
+    dateLabel: 'mois du relevé',
+    scope: 'compta',
+    titularOnly: true,
+    cabinetFilter: 'retrocession_statements.titular_id IN ({ph})',
+    orderBy: 'retrocession_statements.year DESC, retrocession_statements.month DESC',
+    fields: [
+      { key: 'period', label: 'Mois', sql: "printf('%02d/%04d', retrocession_statements.month, retrocession_statements.year)", kind: 'text', preselected: true },
+      { key: 'collaborator', label: 'Collaborateur', sql: "collaborator.first_name || ' ' || collaborator.last_name", kind: 'text', preselected: true },
+      { key: 'base_amount', label: 'Encaissements du collaborateur', sql: 'retrocession_statements.base_amount', kind: 'amount' },
+      { key: 'rate', label: 'Taux (%)', sql: 'retrocession_statements.rate', kind: 'number' },
+      { key: 'amount_ht', label: 'Montant HT', sql: 'retrocession_statements.amount_ht', kind: 'amount', preselected: true },
+      { key: 'vat_amount', label: 'TVA', sql: 'retrocession_statements.vat_amount', kind: 'amount', preselected: true },
+      { key: 'amount_ttc', label: 'Montant TTC', sql: 'retrocession_statements.amount_ttc', kind: 'amount', preselected: true },
+      { key: 'paid_at', label: 'Réglé le', sql: 'retrocession_statements.paid_at', kind: 'date', preselected: true },
     ],
   },
 ]

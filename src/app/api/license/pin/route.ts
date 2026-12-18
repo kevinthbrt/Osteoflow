@@ -42,6 +42,12 @@ export async function POST(request: Request) {
   }
 
   if (action === 'set') {
+    // Un code existant ne se remplace qu'en donnant l'ancien. Après une
+    // reconnexion à OsteoUpgrade, l'ancien code a été effacé (POST /api/license).
+    const existing = getAppConfig('license_pin_hash')
+    if (existing && hashPin(String(body.current_pin ?? ''), deviceId) !== existing) {
+      return NextResponse.json({ error: 'Code PIN actuel incorrect' }, { status: 403 })
+    }
     const hash = hashPin(pin, deviceId)
     upsertConfig('license_pin_hash', hash)
     upsertConfig('license_pin_last_used_at', new Date().toISOString())

@@ -13,6 +13,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/hooks/use-toast'
 import { localApiHeaders } from '@/lib/local-api-token'
+import { usePracticeRole } from '@/hooks/use-practice-role'
 
 const REMINDER_INTERVAL_DAYS = 7
 // Delay after login (CGU already accepted, tour already seen) before showing the reminder
@@ -30,6 +31,7 @@ export function BackupReminderDialog() {
   const [lastBackupDate, setLastBackupDate] = useState<string | null>(null)
   const [isDownloading, setIsDownloading] = useState(false)
   const { toast } = useToast()
+  const practiceRole = usePracticeRole()
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
@@ -160,6 +162,9 @@ export function BackupReminderDialog() {
   const daysSince = lastBackupDate
     ? Math.floor((Date.now() - new Date(lastBackupDate).getTime()) / (1000 * 60 * 60 * 24))
     : null
+
+  // Poste partagé : la sauvegarde est l'affaire du titulaire.
+  if (practiceRole?.role === 'collaborator') return null
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) handleSnooze() }}>
