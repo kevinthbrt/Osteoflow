@@ -10,7 +10,7 @@ export async function POST(request: Request) {
     const { getDatabase } = await import('@/lib/database/connection')
     const { verifyPassword } = await import('@/lib/database/auth')
 
-    const { email, password } = await request.json()
+    const { email, password, newPassword } = await request.json()
     const db = getDatabase()
 
     const practitioner = db
@@ -20,8 +20,10 @@ export async function POST(request: Request) {
         email: string
         first_name: string
         last_name: string
+        id: string
         password_hash: string | null
         owner_id: string | null
+        password_temporary: number | null
       } | undefined
 
     if (!practitioner) {
@@ -60,6 +62,32 @@ export async function POST(request: Request) {
           error: { message: 'Mot de passe incorrect' },
         })
       }
+    }
+
+    // Mot de passe provisoire : le collaborateur choisit le sien avant d'entrer.
+    if (practitioner.password_temporary) {
+      const { MIN_PASSWORD_LENGTH } = await import('@/lib/practitioners/separate')
+      if (typeof newPassword !== 'string') {
+        return NextResponse.json({ data: { user: null, must_change_password: true }, error: null })
+      }
+      if (newPassword.length < MIN_PASSWORD_LENGTH) {
+        return NextResponse.json({
+          data: { user: null, must_change_password: true },
+          error: { message: `Choisissez un mot de passe d’au moins ${MIN_PASSWORD_LENGTH} caractères.` },
+        })
+      }
+      if (newPassword === password) {
+        return NextResponse.json({
+          data: { user: null, must_change_password: true },
+          error: { message: 'Choisissez un mot de passe différent du mot de passe provisoire.' },
+        })
+      }
+      const { hashPassword } = await import('@/lib/database/auth')
+      db.prepare('UPDATE practitioners SET password_hash = ?, password_temporary = 0, updated_at = ? WHERE owner_id = ?').run(
+        hashPassword(newPassword),
+        new Date().toISOString(),
+        practitioner.owner_id,
+      )
     }
 
     // Le collaborateur entre avec l'abonnement du poste, tant qu'il est valide.

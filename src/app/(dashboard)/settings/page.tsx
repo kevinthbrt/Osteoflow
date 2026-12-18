@@ -30,6 +30,7 @@ import { CustomClinicalContentTab } from '@/components/settings/custom-clinical-
 import { ImportDataTab } from '@/components/settings/import-data-tab'
 import { ExportDataTab } from '@/components/settings/export-data-tab'
 import { CollaboratorsTab } from '@/components/settings/collaborators-tab'
+import { usePracticeRole } from '@/hooks/use-practice-role'
 import { localApiHeaders } from '@/lib/local-api-token'
 import { useDoctolibFeature } from '@/lib/doctolib/use-doctolib-feature'
 import { DoctolibSetupCard } from '@/components/doctolib/doctolib-setup-card'
@@ -222,7 +223,10 @@ function SettingsPageInner() {
   const defaultTab = searchParams.get('tab') || 'profile'
   const [activeTab, setActiveTab] = useState(defaultTab)
   const doctolibVisible = useDoctolibFeature()
-  const settingsNav = doctolibVisible ? SETTINGS_NAV : SETTINGS_NAV.filter((c) => c.key !== 'integrations')
+  const practiceRole = usePracticeRole()
+  const settingsNav = (doctolibVisible ? SETTINGS_NAV : SETTINGS_NAV.filter((c) => c.key !== 'integrations')).map((c) =>
+    practiceRole?.role === 'collaborator' ? { ...c, items: c.items.filter((it) => it.value !== 'collaborators') } : c,
+  )
   const activeCategory = settingsNav.find((c) => c.items.some((i) => i.value === activeTab)) ?? settingsNav[0]
   const [practitioner, setPractitioner] = useState<Practitioner | null>(null)
   const [isLoading, setIsLoading] = useState(true)

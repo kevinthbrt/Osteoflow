@@ -177,9 +177,40 @@ export function getScopeCabinetIds(category: ScopeCategory, db: DB = getDatabase
     const ids = getOwnerCabinetIds(db)
     return ids.length ? ids : [activeId]
   }
+  let ids = [activeId]
   if (getSharedCategories(db).includes(category)) {
-    const ids = getOwnerCabinetIds(db)
-    return ids.length ? ids : [activeId]
+    const owned = getOwnerCabinetIds(db)
+    if (owned.length) ids = owned
   }
-  return [activeId]
+  if (category === 'patients') {
+    const partners = getPatientSharePartners(db)
+    if (partners.length) ids = [...new Set([...ids, ...partners])]
+  }
+  return ids
+}
+
+/**
+ * Cabinets dont on voit les dossiers patients grâce au partage entre un
+ * collaborateur et son titulaire (case « Partager les dossiers patients »).
+ * Côté collaborateur : le cabinet de son titulaire. Côté titulaire : ses
+ * collaborateurs qui partagent. Vide sans profil séparé ou sans partage.
+ */
+export function getPatientSharePartners(db: DB = getDatabase()): string[] {
+  const activeId = getActiveCabinetId(db)
+  if (!activeId || !hasSeparateProfiles(db)) return []
+  try {
+    const me = db
+      .prepare('SELECT retro_titular_id, share_patients FROM practitioners WHERE id = ?')
+      .get(activeId) as { retro_titular_id: string | null; share_patients: number | null } | undefined
+    if (!me) return []
+    if (me.retro_titular_id) return me.share_patients ? [me.retro_titular_id] : []
+    const own = getOwnerCabinetIds(db)
+    const placeholders = own.map(() => '?').join(', ')
+    const rows = db
+      .prepare(`SELECT id FROM practitioners WHERE share_patients = 1 AND retro_titular_id IN (${placeholders})`)
+      .all(...own) as Array<{ id: string }>
+    return rows.map((r) => r.id)
+  } catch {
+    return []
+  }
 }

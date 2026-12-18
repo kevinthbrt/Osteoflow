@@ -30,6 +30,8 @@ export interface SeparatePractitioner {
   email: string
   retro_rate: number | null
   retro_vat_rate: number | null
+  share_patients: number
+  password_temporary: number
   patient_count: number
 }
 
@@ -64,6 +66,7 @@ export function listSeparatePractitioners(db: DB = getDatabase()): SeparatePract
   return db
     .prepare(
       `SELECT p.id, p.user_id, p.first_name, p.last_name, p.email, p.retro_rate, p.retro_vat_rate,
+              p.share_patients, p.password_temporary,
               (SELECT COUNT(*) FROM patients WHERE practitioner_id = p.id) AS patient_count
        FROM practitioners p
        WHERE p.owner_id IS NOT NULL AND p.owner_id != ?
@@ -89,6 +92,7 @@ export function createSeparatePractitioner(
     password: string
     retro_rate?: number | null
     retro_vat_rate?: number | null
+    share_patients?: boolean
   },
   db: DB = getDatabase(),
 ): CreateSeparateResult {
@@ -145,9 +149,11 @@ export function createSeparatePractitioner(
     `UPDATE practitioners SET
        (practice_name, address, city, postal_code, default_rate, country) =
        (SELECT practice_name, address, city, postal_code, default_rate, country FROM practitioners WHERE id = ?),
-       invoice_prefix = ?
+       invoice_prefix = ?,
+       password_temporary = 1,
+       share_patients = ?
      WHERE id = ?`,
-  ).run(titularCabinet, uniqueInvoicePrefix(firstName, lastName, db), id)
+  ).run(titularCabinet, uniqueInvoicePrefix(firstName, lastName, db), input.share_patients ? 1 : 0, id)
   return { ok: true, userId, recoveryCode }
 }
 
@@ -175,14 +181,16 @@ export function cleanVatRate(value: unknown): number {
 
 export function updateRetrocessionSettings(
   practitionerId: string,
-  settings: { retro_rate?: unknown; retro_vat_rate?: unknown },
+  settings: { retro_rate?: unknown; retro_vat_rate?: unknown; share_patients?: unknown },
   db: DB = getDatabase(),
 ): boolean {
   const target = listSeparatePractitioners(db).find((p) => p.id === practitionerId)
   if (!target) return false
-  db.prepare('UPDATE practitioners SET retro_rate = ?, retro_vat_rate = ?, updated_at = ? WHERE id = ?').run(
+  const share = settings.share_patients === undefined ? target.share_patients : settings.share_patients ? 1 : 0
+  db.prepare('UPDATE practitioners SET retro_rate = ?, retro_vat_rate = ?, share_patients = ?, updated_at = ? WHERE id = ?').run(
     cleanRate(settings.retro_rate),
     cleanVatRate(settings.retro_vat_rate),
+    share,
     new Date().toISOString(),
     practitionerId,
   )

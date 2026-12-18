@@ -41,6 +41,11 @@ export default function LoginPage() {
   // Poste partagé avec un collaborateur (profils séparés) et code PIN saisi ou non.
   const [separateProfiles, setSeparateProfiles] = useState(false)
   const [verified, setVerified] = useState(true)
+  // Première connexion d'un collaborateur : il remplace le mot de passe
+  // provisoire donné par le titulaire par le sien.
+  const [mustChange, setMustChange] = useState(false)
+  const [newPassword, setNewPassword] = useState('')
+  const [newPasswordConfirm, setNewPasswordConfirm] = useState('')
   const router = useRouter()
   const { toast } = useToast()
   const db = createClient()
@@ -81,13 +86,22 @@ export default function LoginPage() {
     await doLogin(practitioner, '')
   }
 
-  const doLogin = async (practitioner: PractitionerItem, pwd: string) => {
+  const doLogin = async (practitioner: PractitionerItem, pwd: string, chosenPassword?: string) => {
     setIsLoading(true)
     try {
-      const result = await db.auth.signInWithPassword({
-        email: practitioner.email,
-        password: pwd,
+      const result = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: practitioner.email, password: pwd, newPassword: chosenPassword }),
       })
+        .then((r) => r.json())
+        .catch(() => ({ data: { user: null }, error: { message: 'Impossible de se connecter' } }))
+
+      if (result.data?.must_change_password && !result.error) {
+        setMustChange(true)
+        setIsLoading(false)
+        return
+      }
 
       if (result.error) {
         toast({
@@ -124,6 +138,14 @@ export default function LoginPage() {
   const handlePasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedPractitioner) return
+    if (mustChange) {
+      if (newPassword !== newPasswordConfirm) {
+        toast({ variant: 'destructive', title: 'Erreur', description: 'Les deux mots de passe ne correspondent pas.' })
+        return
+      }
+      await doLogin(selectedPractitioner, loginPassword, newPassword)
+      return
+    }
     await doLogin(selectedPractitioner, loginPassword)
   }
 
@@ -246,6 +268,38 @@ export default function LoginPage() {
                 </div>
               </div>
 
+              {mustChange ? (
+                <div className="space-y-3">
+                  <div className="rounded-lg bg-primary/5 border border-primary/20 p-3 text-sm">
+                    <p className="font-medium">Bienvenue, {selectedPractitioner.first_name} !</p>
+                    <p className="text-muted-foreground mt-0.5">
+                      Choisissez votre propre mot de passe. Il remplace le mot de passe provisoire et vous seul le connaîtrez.
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="new_password">Nouveau mot de passe</Label>
+                    <Input
+                      id="new_password"
+                      type="password"
+                      placeholder="6 caractères minimum"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      disabled={isLoading}
+                      autoFocus
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="new_password_confirm">Confirmation</Label>
+                    <Input
+                      id="new_password_confirm"
+                      type="password"
+                      value={newPasswordConfirm}
+                      onChange={(e) => setNewPasswordConfirm(e.target.value)}
+                      disabled={isLoading}
+                    />
+                  </div>
+                </div>
+              ) : (
               <div className="space-y-2">
                 <Label htmlFor="login_password">Mot de passe</Label>
                 <div className="relative">
@@ -269,20 +323,26 @@ export default function LoginPage() {
                   </button>
                 </div>
               </div>
+              )}
 
               <div className="flex gap-2">
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setSelectedPractitioner(null)}
+                  onClick={() => {
+                    setSelectedPractitioner(null)
+                    setMustChange(false)
+                    setNewPassword('')
+                    setNewPasswordConfirm('')
+                  }}
                   disabled={isLoading}
                   className="flex-1"
                 >
                   Retour
                 </Button>
-                <Button type="submit" disabled={isLoading || !loginPassword} className="flex-1">
+                <Button type="submit" disabled={isLoading || !loginPassword || (mustChange && !newPassword)} className="flex-1">
                   {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                  Se connecter
+                  {mustChange ? 'Enregistrer et entrer' : 'Se connecter'}
                 </Button>
               </div>
               <div className="text-center">

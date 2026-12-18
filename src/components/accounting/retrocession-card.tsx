@@ -212,13 +212,37 @@ export default function RetrocessionCard() {
           </CardTitle>
           <CardDescription>
             {data.role === 'titular'
-              ? 'Calculée chaque mois sur les encaissements de vos collaborateurs. Clôturez un mois terminé : le relevé est figé, la recette rejoint votre simulation et la charge celle du collaborateur.'
-              : `Reversée à ${data.titular ?? 'votre titulaire'} : ${data.rate ?? 0} % de vos encaissements. Chaque mois clôturé par le titulaire s’ajoute à vos charges.`}
+              ? 'Ce que vos collaborateurs vous reversent. C’est une recette en plus de vos honoraires : elle augmente votre bénéfice.'
+              : `Ce que vous reversez à ${data.titular ?? 'votre titulaire'} : ${data.rate ?? 0} % de vos encaissements. C’est une charge : elle diminue votre bénéfice, donc vos cotisations et votre impôt.`}
           </CardDescription>
         </div>
         {yearNav}
       </CardHeader>
       <CardContent className="space-y-6">
+        <ol className="grid gap-2 sm:grid-cols-3">
+          {(data.role === 'titular'
+            ? [
+                ['Chaque mois', 'Le montant se calcule tout seul sur les encaissements du collaborateur.'],
+                ['Le mois terminé', 'Vous le clôturez : le relevé PDF est figé, à lui remettre.'],
+                ['À réception', 'Vous marquez « Réglé ». La somme est comptée dans vos recettes.'],
+              ]
+            : [
+                ['Chaque mois', 'Le montant se calcule tout seul sur vos encaissements.'],
+                ['Le mois terminé', 'Votre titulaire le clôture et vous remet le relevé PDF.'],
+                ['Vous réglez', 'Le titulaire marque « Réglé ». La somme est déduite de votre bénéfice.'],
+              ]
+          ).map(([title, text], i) => (
+            <li key={title} className="flex gap-2.5 rounded-lg bg-muted/40 p-3 text-sm">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
+                {i + 1}
+              </span>
+              <span>
+                <span className="block font-medium">{title}</span>
+                <span className="text-muted-foreground">{text}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
         {data.role === 'collaborator' && table(data.months, null)}
         {data.role === 'titular' &&
           data.collaborators.map((c) => (

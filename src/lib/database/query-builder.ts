@@ -17,7 +17,7 @@
 
 import { getDatabase, generateUUID } from './connection'
 import { BOOLEAN_FIELDS, JSON_FIELDS } from './schema'
-import { getScopeCabinetIds, getActiveCabinetId, type ScopeCategory } from './cabinet-scope'
+import { getPatientSharePartners, getScopeCabinetIds, getActiveCabinetId, type ScopeCategory } from './cabinet-scope'
 
 /**
  * Table/column names reach this module as plain strings coming straight from
@@ -758,7 +758,14 @@ export class QueryBuilder {
   private getScopeClause(): { sql: string; params: any[] } | null {
     const conf = CABINET_SCOPE[this._table]
     if (!conf) return null
-    const ids = getScopeCabinetIds(conf.category)
+    let ids = getScopeCabinetIds(conf.category)
+    // Dossier d'un patient partagé entre collaborateur et titulaire : son
+    // historique de séances est commun. Les listes de séances (tableau de
+    // bord, statistiques) restent propres à chaque praticien.
+    if (this._table === 'consultations' && this._conditions.some((c) => c.type === 'eq' && (c.column === 'patient_id' || c.column === 'id'))) {
+      const partners = getPatientSharePartners()
+      if (partners.length) ids = [...new Set([...ids, ...partners])]
+    }
     if (ids.length === 0) return null
     const placeholders = ids.map(() => '?').join(', ')
     if (conf.via) {

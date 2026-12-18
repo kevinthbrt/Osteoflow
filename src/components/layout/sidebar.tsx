@@ -7,6 +7,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { Menu, X, Sparkles, Lock } from 'lucide-react'
 import { useState, useEffect } from 'react'
+import { usePracticeRole } from '@/hooks/use-practice-role'
 import { Button } from '@/components/ui/button'
 import packageJson from '../../../package.json'
 import { BonnetNoel } from '@/components/noel/noel'
@@ -57,6 +58,7 @@ export function Sidebar({ displayName, initials }: SidebarProps) {
     })
   }
   const router = useRouter()
+  const practiceRole = usePracticeRole()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [updateReady, setUpdateReady] = useState<string | null>(null)
 
@@ -182,6 +184,14 @@ export function Sidebar({ displayName, initials }: SidebarProps) {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold">{displayName || 'Mon cabinet'}</span>
+                {practiceRole?.role === 'collaborator' && (
+                  <span
+                    className="block truncate text-xs font-medium text-violet-600 dark:text-violet-300"
+                    title={practiceRole.titular ? `Collaborateur de ${practiceRole.titular}` : undefined}
+                  >
+                    Espace collaborateur
+                  </span>
+                )}
                 <Link
                   href="/changelog"
                   onClick={() => setMobileMenuOpen(false)}

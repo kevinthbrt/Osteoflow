@@ -73,6 +73,7 @@ export async function POST(request: Request) {
       password: String(body.password ?? ''),
       retro_rate: body.retro_rate as number | null,
       retro_vat_rate: body.retro_vat_rate as number | null,
+      share_patients: body.share_patients === true,
     },
     db,
   )
@@ -88,6 +89,7 @@ export async function PATCH(request: Request) {
   const ok = updateRetrocessionSettings(String(body.id ?? ''), {
     retro_rate: body.retro_rate,
     retro_vat_rate: body.retro_vat_rate,
+    share_patients: body.share_patients,
   })
   if (!ok) return NextResponse.json({ error: 'Praticien introuvable' }, { status: 404 })
   return NextResponse.json({ success: true })

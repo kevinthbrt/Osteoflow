@@ -16,6 +16,8 @@ interface Collaborator {
   email: string
   retro_rate: number | null
   retro_vat_rate: number | null
+  share_patients: number
+  password_temporary: number
   patient_count: number
 }
 
@@ -75,6 +77,23 @@ export function CollaboratorsTab() {
       return
     }
     toast({ variant: 'success', title: 'Rétrocession enregistrée' })
+    load()
+  }
+
+  const toggleShare = async (c: Collaborator) => {
+    const res = await fetch('/api/practitioners/separate', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: c.id, retro_rate: c.retro_rate, retro_vat_rate: c.retro_vat_rate ?? 0, share_patients: !c.share_patients }),
+    })
+    if (!res.ok) {
+      toast({ variant: 'destructive', title: 'Erreur', description: 'Impossible de modifier le partage.' })
+      return
+    }
+    toast({
+      variant: 'success',
+      title: c.share_patients ? 'Dossiers patients séparés' : 'Dossiers patients partagés',
+    })
     load()
   }
 
@@ -158,6 +177,11 @@ export function CollaboratorsTab() {
                     <p className="truncate text-sm text-muted-foreground">
                       {c.email} · {c.patient_count} patient{c.patient_count > 1 ? 's' : ''}
                     </p>
+                    {c.password_temporary ? (
+                      <span className="mt-1.5 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                        Pas encore connecté : mot de passe provisoire
+                      </span>
+                    ) : null}
                   </div>
                   <Button
                     variant="ghost"
@@ -207,6 +231,21 @@ export function CollaboratorsTab() {
                 <p className="mt-2 text-xs text-muted-foreground">
                   Pourcentage de ses encaissements, calculé chaque mois dans Comptabilité, onglet Recettes.
                 </p>
+                <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border bg-muted/30 p-3">
+                  <input
+                    type="checkbox"
+                    checked={!!c.share_patients}
+                    onChange={() => toggleShare(c)}
+                    className="mt-0.5 h-4 w-4 accent-primary"
+                  />
+                  <span className="text-sm">
+                    <span className="font-medium">Partager les dossiers patients</span>
+                    <span className="block text-muted-foreground">
+                      Vous voyez chacun les patients de l&apos;autre et l&apos;historique de leurs séances. Factures, comptabilité,
+                      messagerie et courriers restent propres à chacun.
+                    </span>
+                  </span>
+                </label>
               </div>
             )
           })}
@@ -270,21 +309,17 @@ function AddCollaboratorDialog({
   onCreated: (recoveryCode: string) => void
 }) {
   const { toast } = useToast()
-  const [form, setForm] = useState({ first_name: '', last_name: '', email: '', password: '', confirm: '', rate: '', vat: '0', titular: '' })
+  const [form, setForm] = useState({ first_name: '', last_name: '', email: '', password: '', rate: '', vat: '0', titular: '', share: false })
   const [saving, setSaving] = useState(false)
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm((f) => ({ ...f, [key]: e.target.value }))
 
   useEffect(() => {
-    if (open) setForm({ first_name: '', last_name: '', email: '', password: '', confirm: '', rate: '', vat: '0', titular: '' })
+    if (open) setForm({ first_name: '', last_name: '', email: '', password: '', rate: '', vat: '0', titular: '', share: false })
   }, [open])
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (form.password !== form.confirm) {
-      toast({ variant: 'destructive', title: 'Erreur', description: 'Les deux mots de passe ne correspondent pas.' })
-      return
-    }
     setSaving(true)
     const res = await fetch('/api/practitioners/separate', {
       method: 'POST',
@@ -296,6 +331,7 @@ function AddCollaboratorDialog({
         password: form.password,
         retro_rate: form.rate === '' ? null : Number(form.rate.replace(',', '.')),
         retro_vat_rate: Number(form.vat),
+        share_patients: form.share,
         titular_password: titularHasPassword ? undefined : form.titular,
       }),
     })
@@ -305,7 +341,7 @@ function AddCollaboratorDialog({
       toast({ variant: 'destructive', title: 'Erreur', description: data.error || 'Impossible de créer le profil.' })
       return
     }
-    toast({ variant: 'success', title: 'Profil créé', description: `${form.first_name} peut maintenant se connecter.` })
+    toast({ variant: 'success', title: 'Profil créé', description: `${form.first_name} peut se connecter avec le mot de passe provisoire.` })
     onCreated(data.recovery_code)
   }
 
@@ -315,8 +351,8 @@ function AddCollaboratorDialog({
         <DialogHeader>
           <DialogTitle>Ajouter un collaborateur</DialogTitle>
           <DialogDescription>
-            Il se connectera sur ce poste avec son email et son mot de passe. Votre abonnement couvre ce poste : sur un autre
-            ordinateur, il lui faudrait son propre abonnement.
+            Il aura son propre espace sur ce poste. Donnez-lui le mot de passe provisoire : à sa première connexion, il
+            choisira le sien. Votre abonnement couvre ce poste ; sur un autre ordinateur, il lui faudrait le sien.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
@@ -334,17 +370,13 @@ function AddCollaboratorDialog({
             <Label htmlFor="c-email">Email</Label>
             <Input id="c-email" type="email" value={form.email} onChange={set('email')} required />
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="c-pass">Son mot de passe</Label>
-              <Input id="c-pass" type="password" value={form.password} onChange={set('password')} minLength={6} required />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="c-confirm">Confirmation</Label>
-              <Input id="c-confirm" type="password" value={form.confirm} onChange={set('confirm')} minLength={6} required />
-            </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="c-pass">Mot de passe provisoire</Label>
+            <Input id="c-pass" type="text" autoComplete="off" value={form.password} onChange={set('password')} minLength={6} required />
+            <p className="text-xs text-muted-foreground">
+              6 caractères minimum. Il ne sert qu&apos;une fois : votre collaborateur le remplace par le sien en se connectant.
+            </p>
           </div>
-          <p className="-mt-2 text-xs text-muted-foreground">6 caractères minimum. Il pourra le changer dans Paramètres, Sécurité.</p>
           <div className="grid gap-3 sm:grid-cols-[140px_1fr]">
             <div className="space-y-1.5">
               <Label htmlFor="c-rate">Rétrocession</Label>
@@ -364,6 +396,21 @@ function AddCollaboratorDialog({
               </select>
             </div>
           </div>
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border bg-muted/30 p-3">
+            <input
+              type="checkbox"
+              checked={form.share}
+              onChange={(e) => setForm((f) => ({ ...f, share: e.target.checked }))}
+              className="mt-0.5 h-4 w-4 accent-primary"
+            />
+            <span className="text-sm">
+              <span className="font-medium">Partager les dossiers patients</span>
+              <span className="block text-muted-foreground">
+                Utile pour un assistant ou un remplaçant qui suit vos patients. Factures et comptabilité restent séparées.
+                Modifiable à tout moment.
+              </span>
+            </span>
+          </label>
           {!titularHasPassword && (
             <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-500/30 dark:bg-amber-500/10">
               <Label htmlFor="c-titular" className="flex items-center gap-1.5">

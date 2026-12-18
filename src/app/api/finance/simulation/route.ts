@@ -114,6 +114,20 @@ export async function GET(request: Request) {
       deductible_share: number
     }>
 
+    // Collaborateur : la rétrocession des mois pas encore clôturés par le
+    // titulaire est due quand même. On la compte comme une charge à venir,
+    // pour que la rémunération estimée ne soit pas surévaluée.
+    const { getCollaborator, monthsForCollaborator } = await import('@/lib/finance/retrocession')
+    const asCollaborator = getCollaborator(practitioner.id, rawDb)
+    let pendingRetrocession = 0
+    if (asCollaborator) {
+      for (const m of monthsForCollaborator(asCollaborator, year, now, rawDb)) {
+        if (m.statementId || m.ttc <= 0) continue
+        pendingRetrocession += m.ttc
+        expenseRows.push({ category: 'retrocession', amount_ht: m.ht, vat_amount: m.vat, amount_ttc: m.ttc, deductible_share: 1 })
+      }
+    }
+
     const settingsRow = rawDb
       .prepare('SELECT * FROM finance_settings WHERE practitioner_id = ?')
       .get(practitioner.id) as Record<string, unknown> | undefined
@@ -398,6 +412,16 @@ export async function GET(request: Request) {
         // Rétrocessions perçues à ce jour (hors taxes) et leur projection annuelle.
         retrocessionToDate: retroReceived.ht,
         retrocessionIncome,
+        // Collaborateur : rétrocession comptée en charge, dont la part pas
+        // encore clôturée par le titulaire.
+        retrocessionPaidOut: asCollaborator
+          ? expenseRows.filter((e) => e.category === 'retrocession').reduce((t, e) => t + e.amount_ttc, 0)
+          : 0,
+        retrocessionPending: pendingRetrocession,
+        // Même chose, ramenée à l'année comme les autres charges.
+        retrocessionOutAnnual: asCollaborator
+          ? expenseRows.filter((e) => e.category === 'retrocession').reduce((t, e) => t + e.amount_ttc, 0) * annualisationFactor
+          : 0,
         expenseCount: expenseRows.length,
         inputMode: settings.inputMode,
         setup,

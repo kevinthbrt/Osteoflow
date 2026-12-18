@@ -118,6 +118,46 @@ describe('profil séparé', () => {
     expect(listCabinets().map((c) => c.id)).toEqual(['titulaire'])
   })
 
+  it('partage les dossiers patients si le titulaire l’a choisi, pas les factures', async () => {
+    const collab = addCollaborator({ share_patients: true })
+    db.prepare("INSERT INTO patients (id, practitioner_id, gender, first_name, last_name, birth_date, phone) VALUES ('p-t', 'titulaire', 'F', 'Léa', 'Bernard', '1990-01-01', '0600000000')").run()
+    db.prepare("INSERT INTO patients (id, practitioner_id, gender, first_name, last_name, birth_date, phone) VALUES ('p-c', ?, 'M', 'Hugo', 'Martin', '1985-01-01', '0600000001')").run(collab.id)
+    db.prepare("INSERT INTO consultations (id, patient_id, date_time, reason, cabinet_id) VALUES ('c-t', 'p-t', '2026-03-01T10:00:00', 'Lombalgie', 'titulaire')").run()
+    db.prepare("INSERT INTO invoices (id, consultation_id, invoice_number, amount, status, cabinet_id) VALUES ('i-t', 'c-t', 'FACT-1', 60, 'paid', 'titulaire')").run()
+
+    login(collab.user_id)
+    expect((await select('patients')).map((p) => p.id).sort()).toEqual(['p-c', 'p-t'])
+    // L'historique du patient est commun, la liste générale des séances non.
+    const history = (await new QueryBuilder().from('consultations').select('*').eq('patient_id', 'p-t')) as { data: unknown[] }
+    expect(history.data).toHaveLength(1)
+    expect(await select('consultations')).toEqual([])
+    expect(await select('invoices')).toEqual([])
+
+    login('u-titulaire')
+    expect((await select('patients')).map((p) => p.id).sort()).toEqual(['p-c', 'p-t'])
+
+    // Sans partage, chacun revient à ses seuls patients.
+    db.prepare('UPDATE practitioners SET share_patients = 0 WHERE id = ?').run(collab.id)
+    expect((await select('patients')).map((p) => p.id)).toEqual(['p-t'])
+  })
+
+  it('fait choisir son mot de passe au collaborateur à sa première connexion', async () => {
+    const collab = addCollaborator()
+    db.prepare("INSERT OR REPLACE INTO app_config (key, value) VALUES ('license_expires_at', '2099-01-01T00:00:00Z')").run()
+    const { POST } = await import('@/app/api/auth/login/route')
+    const call = async (body: Record<string, unknown>) =>
+      (await POST(new Request('http://x/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'camille@exemple.fr', ...body }) }))).json()
+
+    expect(await call({ password: 'secret-123' })).toMatchObject({ data: { user: null, must_change_password: true }, error: null })
+    expect((await call({ password: 'secret-123', newPassword: 'secret-123' })).error).toBeTruthy()
+    expect((await call({ password: 'faux', newPassword: 'le-mien-2026' })).error).toBeTruthy()
+    const ok = await call({ password: 'secret-123', newPassword: 'le-mien-2026' })
+    expect(ok.data.user.id).toBe(collab.user_id)
+    expect(db.prepare('SELECT password_temporary FROM practitioners WHERE id = ?').get(collab.id)).toEqual({ password_temporary: 0 })
+    expect((await call({ password: 'secret-123' })).error).toBeTruthy()
+    expect((await call({ password: 'le-mien-2026' })).data.user.id).toBe(collab.user_id)
+  })
+
   it('réinitialise le mot de passe avec le code de secours seulement', () => {
     const collab = addCollaborator()
     expect(resetWithRecoveryCode('camille@exemple.fr', 'AAAA-BBBB-CCCC', 'nouveau-mdp')).toMatchObject({ ok: false })
