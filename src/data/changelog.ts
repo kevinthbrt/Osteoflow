@@ -19,6 +19,20 @@ export interface ChangelogEntry {
  */
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.27.0',
+    date: '2026-12-18',
+    title: 'Un collaborateur sur votre poste',
+    changes: [
+      { type: 'feature', text: "Accueillez un collaborateur ou un assistant sur votre ordinateur : Paramètres, Mon cabinet, « Collaborateurs ». Il a son propre profil (ses patients, ses factures à son nom avec sa propre numérotation, sa comptabilité), avec l’abonnement du poste. Vous lui donnez un mot de passe provisoire : il choisit le sien à sa première connexion." },
+      { type: 'feature', text: "Partage des dossiers patients, au choix et modifiable à tout moment : chacun voit les patients de l’autre et l’historique de leurs séances. Une séance faite par l’autre praticien se lit mais ne se modifie pas. Factures, comptabilité, messagerie et courriers restent propres à chacun." },
+      { type: 'feature', text: "Rétrocession calculée chaque mois sur les encaissements du collaborateur, au taux que vous fixez, avec ou sans TVA. Vous clôturez le mois (le relevé PDF est prêt à remettre), puis vous le marquez « Réglé ». C’est une recette chez vous et une charge chez lui, et « Ma rémunération » en tient compte des deux côtés." },
+      { type: 'feature', text: "Départ d’un collaborateur : son profil s’archive sans rien effacer. Il ne se connecte plus, ses dossiers restent sur le poste, et vous pouvez le réactiver. Avant de partir, il exporte ses dossiers depuis son profil : l’export ne contient que ses patients." },
+      { type: 'improvement', text: "Sur un ordinateur partagé, chaque profil a son code de secours pour réinitialiser un mot de passe oublié, le vôtre compris : le code PIN ne le permet plus. Verrouiller ferme la session, et chacun revient avec son propre mot de passe." },
+      { type: 'improvement', text: "Sur un ordinateur partagé, l’extension Doctolib se relie avec le code d’appairage de chaque praticien, dans son propre profil Chrome : l’agenda de chacun arrive dans son profil. La sauvegarde, sa restauration et le code PIN restent l’affaire du titulaire." },
+      { type: 'improvement', text: "L’export pour le comptable propose « Rétrocessions perçues » au titulaire, et les objectifs du collaborateur indiquent ce qu’il lui reste après rétrocession." },
+    ],
+  },
+  {
     version: '1.26.0',
     date: '2026-12-07',
     title: 'Une séance qui se lit d’un coup d’œil',
