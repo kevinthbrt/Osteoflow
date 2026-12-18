@@ -8,12 +8,19 @@ export const dynamic = 'force-dynamic'
  */
 export async function GET(request: Request) {
   const email = new URL(request.url).searchParams.get('email') || ''
-  const { isSeparatePractitionerEmail } = await import('@/lib/practitioners/separate')
-  return NextResponse.json({ separate: email ? isSeparatePractitionerEmail(email) : false })
+  const { usesRecoveryCode } = await import('@/lib/practitioners/separate')
+  return NextResponse.json({ separate: email ? usesRecoveryCode(email) : false })
 }
 
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
+  // Nouveau code de secours du titulaire, sur confirmation de son mot de passe.
+  if (body.action === 'renew') {
+    const { renewTitularRecoveryCode } = await import('@/lib/practitioners/separate')
+    const renewed = renewTitularRecoveryCode(String(body.password ?? ''))
+    if (!renewed.ok) return NextResponse.json({ error: renewed.error }, { status: 403 })
+    return NextResponse.json({ recovery_code: renewed.recoveryCode })
+  }
   const { resetWithRecoveryCode } = await import('@/lib/practitioners/separate')
   const result = resetWithRecoveryCode(
     String(body.email ?? ''),

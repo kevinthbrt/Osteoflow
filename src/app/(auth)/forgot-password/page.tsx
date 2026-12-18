@@ -124,7 +124,7 @@ function ForgotPasswordContent() {
           </div>
           <CardTitle className="text-2xl font-bold">Mot de passe oublié</CardTitle>
           <CardDescription>
-            {step === 'verify-pin' && (separate ? 'Saisissez le code de secours remis à la création de votre profil' : 'Vérifiez votre identité avec votre code PIN')}
+            {step === 'verify-pin' && (separate ? 'Saisissez votre code de secours (12 caractères)' : 'Vérifiez votre identité avec votre code PIN')}
             {step === 'new-password' && 'Choisissez un nouveau mot de passe'}
             {step === 'success' && 'Mot de passe mis à jour avec succès'}
             {step === 'no-pin' && 'Récupération impossible sans PIN'}

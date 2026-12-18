@@ -49,7 +49,7 @@ function addCollaborator(overrides: Record<string, unknown> = {}) {
   })
   if (!result.ok) throw new Error(result.error)
   const row = db.prepare('SELECT id, user_id, owner_id FROM practitioners WHERE user_id = ?').get(result.userId) as { id: string; user_id: string; owner_id: string }
-  return { ...row, recoveryCode: result.recoveryCode }
+  return { ...row, recoveryCode: result.recoveryCode, titularRecoveryCode: result.titularRecoveryCode }
 }
 
 beforeEach(() => {
@@ -163,6 +163,32 @@ describe('profil séparé', () => {
     expect(resetWithRecoveryCode('camille@exemple.fr', 'AAAA-BBBB-CCCC', 'nouveau-mdp')).toMatchObject({ ok: false })
     expect(resetWithRecoveryCode('alex@exemple.fr', collab.recoveryCode, 'nouveau-mdp')).toMatchObject({ ok: false })
     expect(resetWithRecoveryCode('camille@exemple.fr', collab.recoveryCode.toLowerCase(), 'nouveau-mdp')).toEqual({ ok: true })
+  })
+
+  it('protège le titulaire : code de secours, code PIN et verrouillage', async () => {
+    const collab = addCollaborator()
+    expect(collab.titularRecoveryCode).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/)
+    expect(addCollaborator({ email: 'b@exemple.fr', first_name: 'Bob' }).titularRecoveryCode).toBeNull()
+
+    // Le code PIN ne réinitialise plus le mot de passe du titulaire.
+    const login_ = await import('@/app/api/auth/login/route')
+    const put = await login_.PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify({ email: 'alex@exemple.fr', password: 'pirate-1', skipOldPassword: true }) }))
+    expect(put.status).toBe(403)
+    expect(resetWithRecoveryCode('alex@exemple.fr', collab.titularRecoveryCode!, 'nouveau-mdp')).toEqual({ ok: true })
+
+    // Un code PIN existant ne se remplace qu'en donnant l'ancien.
+    db.prepare("INSERT OR REPLACE INTO app_config (key, value) VALUES ('license_device_id', 'poste')").run()
+    const pin = await import('@/app/api/license/pin/route')
+    const set = (body: Record<string, unknown>) => pin.POST(new Request('http://x', { method: 'POST', body: JSON.stringify({ action: 'set', ...body }) }))
+    expect((await set({ pin: '1234' })).status).toBe(200)
+    expect((await set({ pin: '0000' })).status).toBe(403)
+    expect((await set({ pin: '0000', current_pin: '1234' })).status).toBe(200)
+
+    // Verrouiller un poste partagé ferme la session.
+    const lock = await import('@/app/api/session/lock/route')
+    await lock.POST()
+    expect(db.prepare("SELECT value FROM app_config WHERE key = 'current_user_id'").get()).toBeUndefined()
+    expect(db.prepare("SELECT value FROM app_config WHERE key = 'locked_user_id'").get()).toEqual({ value: 'u-titulaire' })
   })
 
   it('ne supprime qu’un profil vide', () => {

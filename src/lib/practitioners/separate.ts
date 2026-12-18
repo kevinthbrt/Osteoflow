@@ -16,7 +16,7 @@
 import crypto from 'crypto'
 import { getDatabase, generateUUID } from '@/lib/database/connection'
 import { hashPassword, verifyPassword } from '@/lib/database/auth'
-import { getActiveCabinetId, getActiveOwnerId, getPrimaryOwnerId, isSeparateOwner } from '@/lib/database/cabinet-scope'
+import { getActiveCabinetId, getActiveOwnerId, getPrimaryOwnerId, hasSeparateProfiles, isSeparateOwner } from '@/lib/database/cabinet-scope'
 
 type DB = ReturnType<typeof getDatabase>
 
@@ -53,6 +53,27 @@ export function isTitularSession(db: DB = getDatabase()): boolean {
   return !!owner && owner === getPrimaryOwnerId(db)
 }
 
+/** Vrai si ce profil se réinitialise avec son code de secours (poste partagé). */
+export function usesRecoveryCode(email: string, db: DB = getDatabase()): boolean {
+  const row = db
+    .prepare('SELECT recovery_hash FROM practitioners WHERE lower(email) = lower(?)')
+    .get(email.trim()) as { recovery_hash: string | null } | undefined
+  return !!row?.recovery_hash && (hasSeparateProfiles(db) || isSeparatePractitionerEmail(email, db))
+}
+
+/** Donne un nouveau code de secours au titulaire, qui doit confirmer son mot de passe. */
+export function renewTitularRecoveryCode(password: string, db: DB = getDatabase()): { ok: true; recoveryCode: string } | { ok: false; error: string } {
+  const cabinet = getActiveCabinetId(db)
+  if (!cabinet || !isTitularSession(db)) return { ok: false, error: 'Réservé au titulaire du poste.' }
+  const row = db.prepare('SELECT owner_id, password_hash FROM practitioners WHERE id = ?').get(cabinet) as
+    | { owner_id: string | null; password_hash: string | null }
+    | undefined
+  if (!row?.password_hash || !verifyPassword(password, row.password_hash)) return { ok: false, error: 'Mot de passe incorrect.' }
+  const code = generateRecoveryCode()
+  db.prepare('UPDATE practitioners SET recovery_hash = ? WHERE owner_id = ?').run(hashPassword(normalizeRecoveryCode(code)), row.owner_id)
+  return { ok: true, recoveryCode: code }
+}
+
 export function isSeparatePractitionerEmail(email: string, db: DB = getDatabase()): boolean {
   const row = db
     .prepare('SELECT owner_id FROM practitioners WHERE lower(email) = lower(?) LIMIT 1')
@@ -76,7 +97,7 @@ export function listSeparatePractitioners(db: DB = getDatabase()): SeparatePract
 }
 
 export type CreateSeparateResult =
-  | { ok: true; userId: string; recoveryCode: string }
+  | { ok: true; userId: string; recoveryCode: string; titularRecoveryCode: string | null }
   | { ok: false; error: string }
 
 /**
@@ -154,7 +175,22 @@ export function createSeparatePractitioner(
        share_patients = ?
      WHERE id = ?`,
   ).run(titularCabinet, uniqueInvoicePrefix(firstName, lastName, db), input.share_patients ? 1 : 0, id)
-  return { ok: true, userId, recoveryCode }
+
+  // Premier collaborateur : le titulaire reçoit lui aussi un code de secours,
+  // qui remplace désormais le code PIN pour réinitialiser son mot de passe.
+  let titularRecoveryCode: string | null = null
+  const titularRow = db.prepare('SELECT owner_id, recovery_hash FROM practitioners WHERE id = ?').get(titularCabinet) as
+    | { owner_id: string | null; recovery_hash: string | null }
+    | undefined
+  if (titularRow && !titularRow.recovery_hash) {
+    titularRecoveryCode = generateRecoveryCode()
+    db.prepare('UPDATE practitioners SET recovery_hash = ? WHERE owner_id = ? OR id = ?').run(
+      hashPassword(normalizeRecoveryCode(titularRecoveryCode)),
+      titularRow.owner_id,
+      titularCabinet,
+    )
+  }
+  return { ok: true, userId, recoveryCode, titularRecoveryCode }
 }
 
 /** Initiales du praticien (« JM »), suivies d'un chiffre si elles sont déjà prises. */
@@ -228,7 +264,12 @@ export function deleteSeparatePractitioner(practitionerId: string, db: DB = getD
   return { ok: true }
 }
 
-/** Réinitialise le mot de passe d'un profil séparé avec son code de secours. */
+/**
+ * Réinitialise un mot de passe avec le code de secours du profil. Sur un poste
+ * partagé, c'est le seul moyen, titulaire compris : le code PIN du poste ne
+ * suffit pas, puisque toute personne assise devant l'ordinateur peut le
+ * redéfinir en se reconnectant à OsteoUpgrade.
+ */
 export function resetWithRecoveryCode(
   email: string,
   recoveryCode: string,
@@ -241,7 +282,7 @@ export function resetWithRecoveryCode(
   const row = db
     .prepare('SELECT id, owner_id, recovery_hash FROM practitioners WHERE lower(email) = lower(?)')
     .get(email.trim()) as { id: string; owner_id: string | null; recovery_hash: string | null } | undefined
-  if (!row || !isSeparateOwner(row.owner_id, db) || !row.recovery_hash) {
+  if (!row || !row.recovery_hash) {
     return { ok: false, error: 'Code de secours incorrect.' }
   }
   if (!verifyPassword(normalizeRecoveryCode(recoveryCode), row.recovery_hash)) {

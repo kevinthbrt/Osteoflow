@@ -30,6 +30,7 @@ export async function GET() {
       owner_id: string | null
     }>
     const current = db.prepare("SELECT value FROM app_config WHERE key = 'current_user_id'").get() as { value?: string } | undefined
+    const locked = db.prepare("SELECT value FROM app_config WHERE key = 'locked_user_id'").get() as { value?: string } | undefined
     const profiles = rows
       .map((r) => ({
         id: r.id,
@@ -45,7 +46,7 @@ export async function GET() {
     return NextResponse.json({
       verified,
       separate_profiles: separateProfiles,
-      current_user_id: current?.value ?? null,
+      current_user_id: current?.value ?? locked?.value ?? null,
       profiles,
     })
   } catch (error) {

@@ -39,7 +39,25 @@ export function CollaboratorsTab() {
   const [drafts, setDrafts] = useState<Record<string, { rate: string; vat: string }>>({})
   const [savingId, setSavingId] = useState<string | null>(null)
   const [showAdd, setShowAdd] = useState(false)
-  const [recoveryCode, setRecoveryCode] = useState<string | null>(null)
+  const [codes, setCodes] = useState<Array<{ title: string; hint: string; code: string }> | null>(null)
+  const [renewing, setRenewing] = useState(false)
+  const [renewPassword, setRenewPassword] = useState('')
+
+  const renewOwnCode = async () => {
+    const res = await fetch('/api/auth/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'renew', password: renewPassword }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      toast({ variant: 'destructive', title: 'Erreur', description: data.error || 'Impossible de créer le code.' })
+      return
+    }
+    setRenewing(false)
+    setRenewPassword('')
+    setCodes([{ title: 'Votre nouveau code de secours', hint: 'L’ancien ne fonctionne plus.', code: data.recovery_code }])
+  }
 
   const load = useCallback(async () => {
     const res = await fetch('/api/practitioners/separate')
@@ -149,8 +167,8 @@ export function CollaboratorsTab() {
             </CardTitle>
             <CardDescription>
               Un collaborateur ou un assistant qui travaille sur cet ordinateur a son propre profil : ses patients, ses
-              factures et sa comptabilité, protégés par son mot de passe. Il ne voit pas vos dossiers, et vous ne voyez pas
-              les siens. Il entre avec son mot de passe, sans votre code PIN.
+              factures et sa comptabilité, protégés par son mot de passe. Vos dossiers patients restent séparés, sauf si vous
+              choisissez de les partager. Il entre avec son mot de passe, sans votre code PIN.
             </CardDescription>
           </div>
           <Button onClick={() => setShowAdd(true)} className="shrink-0 gap-2">
@@ -249,6 +267,17 @@ export function CollaboratorsTab() {
               </div>
             )
           })}
+          {list.length > 0 && (
+            <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/40 px-4 py-3 text-sm">
+              <span className="text-muted-foreground">
+                Sur un poste partagé, votre mot de passe oublié se réinitialise avec votre code de secours, plus avec le code PIN.
+              </span>
+              <Button variant="outline" size="sm" className="shrink-0 gap-2" onClick={() => setRenewing(true)}>
+                <KeyRound className="h-4 w-4" />
+                Nouveau code de secours
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -256,40 +285,70 @@ export function CollaboratorsTab() {
         open={showAdd}
         onOpenChange={setShowAdd}
         titularHasPassword={titularHasPassword}
-        onCreated={(code) => {
+        onCreated={(code, titularCode) => {
           setShowAdd(false)
-          setRecoveryCode(code)
+          setCodes([
+            { title: 'Code de secours du collaborateur', hint: 'À lui remettre avec son mot de passe provisoire.', code },
+            ...(titularCode
+              ? [{
+                  title: 'Votre code de secours',
+                  hint: 'Sur un poste partagé, c’est lui, et non plus le code PIN, qui réinitialise votre mot de passe. Gardez-le pour vous.',
+                  code: titularCode,
+                }]
+              : []),
+          ])
           load()
         }}
       />
 
-      <Dialog open={!!recoveryCode} onOpenChange={(open) => !open && setRecoveryCode(null)}>
+      <Dialog open={!!codes} onOpenChange={(open) => !open && setCodes(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <KeyRound className="h-5 w-5" />
-              Code de secours du collaborateur
+              {codes && codes.length > 1 ? 'Codes de secours' : 'Code de secours'}
             </DialogTitle>
             <DialogDescription>
-              À remettre au collaborateur, qui le gardera en lieu sûr : c&apos;est le seul moyen de réinitialiser son mot de
-              passe s&apos;il l&apos;oublie. Il ne sera plus affiché.
+              Seul moyen de réinitialiser un mot de passe oublié. Notez-les en lieu sûr : ils ne seront plus affichés.
             </DialogDescription>
           </DialogHeader>
-          <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/40 px-4 py-3">
-            <code className="font-mono text-lg tracking-widest">{recoveryCode}</code>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => {
-                if (recoveryCode) navigator.clipboard.writeText(recoveryCode).catch(() => {})
-                toast({ title: 'Code copié' })
-              }}
-            >
-              <Copy className="h-4 w-4" />
-            </Button>
+          <div className="space-y-4">
+            {codes?.map((c) => (
+              <div key={c.code} className="space-y-1.5">
+                <p className="text-sm font-medium">{c.title}</p>
+                <p className="text-xs text-muted-foreground">{c.hint}</p>
+                <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/40 px-4 py-3">
+                  <code className="font-mono text-lg tracking-widest">{c.code}</code>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => {
+                      navigator.clipboard.writeText(c.code).catch(() => {})
+                      toast({ title: 'Code copié' })
+                    }}
+                  >
+                    <Copy className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            ))}
           </div>
           <DialogFooter>
-            <Button onClick={() => setRecoveryCode(null)}>C&apos;est noté</Button>
+            <Button onClick={() => setCodes(null)}>C&apos;est noté</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={renewing} onOpenChange={setRenewing}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Nouveau code de secours</DialogTitle>
+            <DialogDescription>Confirmez votre mot de passe. L&apos;ancien code ne fonctionnera plus.</DialogDescription>
+          </DialogHeader>
+          <Input type="password" value={renewPassword} onChange={(e) => setRenewPassword(e.target.value)} placeholder="Votre mot de passe" autoFocus />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRenewing(false)}>Annuler</Button>
+            <Button onClick={renewOwnCode} disabled={!renewPassword}>Créer le code</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -306,7 +365,7 @@ function AddCollaboratorDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
   titularHasPassword: boolean
-  onCreated: (recoveryCode: string) => void
+  onCreated: (recoveryCode: string, titularRecoveryCode: string | null) => void
 }) {
   const { toast } = useToast()
   const [form, setForm] = useState({ first_name: '', last_name: '', email: '', password: '', rate: '', vat: '0', titular: '', share: false })
@@ -342,7 +401,7 @@ function AddCollaboratorDialog({
       return
     }
     toast({ variant: 'success', title: 'Profil créé', description: `${form.first_name} peut se connecter avec le mot de passe provisoire.` })
-    onCreated(data.recovery_code)
+    onCreated(data.recovery_code, data.titular_recovery_code ?? null)
   }
 
   return (

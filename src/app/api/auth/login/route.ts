@@ -162,8 +162,11 @@ export async function PUT(request: Request) {
     // Le code PIN appartient au titulaire : il ne réinitialise jamais le mot de
     // passe d'un praticien séparé, qui passe par son code de secours.
     if (skipOldPassword) {
-      const { isSeparateOwner } = await import('@/lib/database/cabinet-scope')
-      if (isSeparateOwner(practitioner.owner_id, db)) {
+      // Poste partagé : le code PIN peut être redéfini par quiconque se
+      // reconnecte à OsteoUpgrade sur ce poste ; il ne suffit donc plus à
+      // réinitialiser un mot de passe, titulaire compris.
+      const { hasSeparateProfiles, isSeparateOwner } = await import('@/lib/database/cabinet-scope')
+      if (hasSeparateProfiles(db) || isSeparateOwner(practitioner.owner_id, db)) {
         return NextResponse.json({ error: 'Utilisez votre code de secours.' }, { status: 403 })
       }
     }

@@ -78,7 +78,7 @@ export async function POST(request: Request) {
     db,
   )
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
-  return NextResponse.json({ success: true, recovery_code: result.recoveryCode })
+  return NextResponse.json({ success: true, recovery_code: result.recoveryCode, titular_recovery_code: result.titularRecoveryCode })
 }
 
 export async function PATCH(request: Request) {
