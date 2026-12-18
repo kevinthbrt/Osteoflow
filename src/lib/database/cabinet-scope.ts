@@ -214,3 +214,17 @@ export function getPatientSharePartners(db: DB = getDatabase()): string[] {
     return []
   }
 }
+
+/**
+ * Séance faite par le praticien avec qui l'on partage ses dossiers : on la lit,
+ * on ne la modifie pas. Renvoie le nom de son auteur, ou null si la séance est
+ * à soi.
+ */
+export function partnerAuthorOf(cabinetId: string | null | undefined, db: DB = getDatabase()): string | null {
+  if (!cabinetId) return null
+  if (!getPatientSharePartners(db).includes(cabinetId)) return null
+  const row = db.prepare('SELECT first_name, last_name FROM practitioners WHERE id = ?').get(cabinetId) as
+    | { first_name: string; last_name: string }
+    | undefined
+  return row ? `${row.first_name} ${row.last_name}`.trim() : 'l’autre praticien'
+}

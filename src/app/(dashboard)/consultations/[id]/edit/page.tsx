@@ -4,6 +4,7 @@ import { createClient } from '@/lib/db/server'
 import { ConsultationForm } from '@/components/consultations/consultation-form'
 import { Button } from '@/components/ui/button'
 import { ArrowLeft } from 'lucide-react'
+import { partnerAuthorOf } from '@/lib/database/cabinet-scope'
 
 interface EditConsultationPageProps {
   params: Promise<{ id: string }>
@@ -26,6 +27,9 @@ export default async function EditConsultationPage({ params }: EditConsultationP
   if (consultationError || !consultation) {
     notFound()
   }
+
+  // La séance de l'autre praticien ne se modifie pas.
+  if (partnerAuthorOf(consultation.cabinet_id as string | null)) redirect(`/consultations/${id}`)
 
   const patient = consultation.patient
 

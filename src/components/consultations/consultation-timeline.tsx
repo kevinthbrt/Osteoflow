@@ -28,6 +28,8 @@ import { localApiHeaders } from '@/lib/local-api-token'
 
 interface ConsultationWithInvoice extends Consultation {
   invoices: Invoice[] | null
+  /** Auteur de la séance quand elle a été faite par l'autre praticien (lecture seule). */
+  partner_author?: string | null
 }
 
 interface ConsultationTimelineProps {
@@ -183,18 +185,25 @@ export function ConsultationTimeline({
                     <Eye className="mr-1 h-3 w-3" />
                     Voir
                   </Button>
+                  {consultation.partner_author ? (
+                    <span className="inline-flex items-center px-2 text-xs text-muted-foreground">
+                      Séance de {consultation.partner_author} · lecture seule
+                    </span>
+                  ) : (
                   <Button variant="ghost" size="sm" asChild>
                     <Link href={`/consultations/${consultation.id}/edit`}>
                       <Edit className="mr-1 h-3 w-3" />
                       Modifier
                     </Link>
                   </Button>
+                  )}
                   {invoice && (
                     <Button variant="ghost" size="sm" onClick={() => setOpenInvoiceId(invoice.id)}>
                       <FileText className="mr-1 h-3 w-3" />
                       Facture
                     </Button>
                   )}
+                  {!consultation.partner_author && (
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
                       <Button
@@ -226,6 +235,7 @@ export function ConsultationTimeline({
                       </AlertDialogFooter>
                     </AlertDialogContent>
                   </AlertDialog>
+                  )}
                 </div>
               </div>
             </div>
@@ -236,6 +246,7 @@ export function ConsultationTimeline({
         consultationId={openConsultationId}
         onClose={() => setOpenConsultationId(null)}
         onOpenInvoice={(id) => { setOpenConsultationId(null); setOpenInvoiceId(id) }}
+        partnerAuthor={consultations.find((c) => c.id === openConsultationId)?.partner_author ?? null}
       />
       <InvoiceModal
         invoiceId={openInvoiceId}

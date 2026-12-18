@@ -29,10 +29,12 @@ export async function DELETE(
       return NextResponse.json({ error: 'Praticien non trouvé' }, { status: 404 })
     }
 
-    // Get consultation and verify it belongs to this practitioner's patient
+    // La lecture est déjà cloisonnée : on ne trouve que ses séances, plus
+    // celles de l'autre praticien si les dossiers sont partagés. Celles-ci
+    // se lisent mais ne se suppriment pas.
     const { data: consultation } = await db
       .from('consultations')
-      .select('id, patient_id')
+      .select('id, patient_id, cabinet_id')
       .eq('id', id)
       .single()
 
@@ -40,14 +42,9 @@ export async function DELETE(
       return NextResponse.json({ error: 'Consultation non trouvée' }, { status: 404 })
     }
 
-    const { data: patient } = await db
-      .from('patients')
-      .select('id, practitioner_id')
-      .eq('id', consultation.patient_id)
-      .single()
-
-    if (!patient || patient.practitioner_id !== practitioner.id) {
-      return NextResponse.json({ error: 'Non autorisé' }, { status: 403 })
+    const { partnerAuthorOf } = await import('@/lib/database/cabinet-scope')
+    if (partnerAuthorOf(consultation.cabinet_id as string | null)) {
+      return NextResponse.json({ error: 'Cette séance a été faite par l’autre praticien.' }, { status: 403 })
     }
 
     const { getDatabase, getAppDataDir } = await import('@/lib/database/connection')

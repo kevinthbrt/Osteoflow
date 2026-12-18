@@ -762,7 +762,8 @@ export class QueryBuilder {
     // Dossier d'un patient partagé entre collaborateur et titulaire : son
     // historique de séances est commun. Les listes de séances (tableau de
     // bord, statistiques) restent propres à chaque praticien.
-    if (this._table === 'consultations' && this._conditions.some((c) => c.type === 'eq' && (c.column === 'patient_id' || c.column === 'id'))) {
+    // En lecture seulement : la séance de l'autre praticien ne se modifie pas.
+    if (this._table === 'consultations' && this._operation === 'select' && this._conditions.some((c) => c.type === 'eq' && (c.column === 'patient_id' || c.column === 'id'))) {
       const partners = getPatientSharePartners()
       if (partners.length) ids = [...new Set([...ids, ...partners])]
     }

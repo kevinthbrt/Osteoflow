@@ -13,6 +13,7 @@ import { AnamnesisDisplay } from '@/components/consultations/anamnesis-display'
 import { HypothesesDisplay } from '@/components/consultations/hypotheses-display'
 import { ConsultationPaymentEditor } from '@/components/consultations/consultation-payment-editor'
 import { ExercisePrescriptionSection } from '@/components/exercises/exercise-prescription-section'
+import { partnerAuthorOf } from '@/lib/database/cabinet-scope'
 
 interface ConsultationPageProps {
   params: Promise<{ id: string }>
@@ -40,7 +41,10 @@ export default async function ConsultationPage({ params }: ConsultationPageProps
   }
 
   const patient = consultation.patient as typeof consultation.patient & { id: string; first_name: string; last_name: string; gender: string; date_of_birth?: string; phone?: string; email?: string; notes?: string }
-  const invoice = consultation.invoices?.[0]
+  // Séance du praticien avec qui les dossiers sont partagés : lecture seule,
+  // et sa facture reste dans sa comptabilité.
+  const partnerAuthor = partnerAuthorOf(consultation.cabinet_id as string | null)
+  const invoice = partnerAuthor ? undefined : consultation.invoices?.[0]
 
   // Fetch attachments
   const { data: attachments } = await db
@@ -86,8 +90,15 @@ export default async function ConsultationPage({ params }: ConsultationPageProps
                 </Link>
               </p>
             )}
+            {partnerAuthor && (
+              <Badge variant="secondary" className="mt-2 gap-1.5">
+                <User className="h-3.5 w-3.5" />
+                Séance de {partnerAuthor} · lecture seule
+              </Badge>
+            )}
           </div>
         </div>
+        {!partnerAuthor && (
         <div className="flex gap-2">
           <Button variant="outline" asChild>
             <Link href={`/communication?consultationId=${id}`}>
@@ -110,6 +121,7 @@ export default async function ConsultationPage({ params }: ConsultationPageProps
             </Button>
           )}
         </div>
+        )}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -190,7 +202,7 @@ export default async function ConsultationPage({ params }: ConsultationPageProps
           </Card>
 
           {/* Exercise prescriptions (with AI generation) */}
-          {patient && (
+          {patient && !partnerAuthor && (
             <ExercisePrescriptionSection
               patientId={patient.id}
               patientName={`${patient.first_name} ${patient.last_name}`}

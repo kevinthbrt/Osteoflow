@@ -132,6 +132,13 @@ describe('profil séparé', () => {
     expect(history.data).toHaveLength(1)
     expect(await select('consultations')).toEqual([])
     expect(await select('invoices')).toEqual([])
+    // La séance du titulaire se lit mais ne se modifie ni ne se supprime.
+    const { partnerAuthorOf } = await import('@/lib/database/cabinet-scope')
+    expect(partnerAuthorOf('titulaire', db)).toBe('Alex Titulaire')
+    expect(partnerAuthorOf(collab.id, db)).toBeNull()
+    await new QueryBuilder().from('consultations').update({ reason: 'Modifiée' }).eq('id', 'c-t')
+    await new QueryBuilder().from('consultations').delete().eq('id', 'c-t')
+    expect(db.prepare("SELECT reason FROM consultations WHERE id = 'c-t'").get()).toEqual({ reason: 'Lombalgie' })
 
     login('u-titulaire')
     expect((await select('patients')).map((p) => p.id).sort()).toEqual(['p-c', 'p-t'])
