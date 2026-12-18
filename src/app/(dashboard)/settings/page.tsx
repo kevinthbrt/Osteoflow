@@ -2594,6 +2594,7 @@ function StorageSettings() {
 }
 
 function BackupRestoreSettings() {
+  const isCollaborator = usePracticeRole()?.role === 'collaborator'
   const [isBackingUp, setIsBackingUp] = useState(false)
   const [isRestoring, setIsRestoring] = useState(false)
   const [reminderHour, setReminderHour] = useState(8)
@@ -2678,9 +2679,12 @@ function BackupRestoreSettings() {
           Sauvegarde et restauration
         </CardTitle>
         <CardDescription>
-          Sauvegardez vos données régulièrement pour éviter toute perte.
+          {isCollaborator
+            ? 'Cet ordinateur est partagé : la sauvegarde contient les dossiers de tous les praticiens du poste. C’est le titulaire qui la fait et qui peut la restaurer. Pour garder une copie de vos propres dossiers, utilisez l’onglet Export.'
+            : 'Sauvegardez vos données régulièrement pour éviter toute perte.'}
         </CardDescription>
       </CardHeader>
+      {!isCollaborator && (
       <CardContent className="space-y-4">
         <div className="flex flex-col sm:flex-row gap-3">
           <Button onClick={handleBackup} disabled={isBackingUp} variant="outline" className="gap-2">
@@ -2722,6 +2726,7 @@ function BackupRestoreSettings() {
           <p>🔒 Pour la confidentialité des données patients, ne déposez jamais votre sauvegarde sur un cloud (Google Drive, iCloud, Dropbox…). Utilisez un disque externe ou une clé USB.</p>
         </div>
       </CardContent>
+      )}
     </Card>
   )
 }

@@ -286,6 +286,12 @@ export function ObjectivesPanel({ data, progress, loading, compact }: { data: Ob
                   Projection au 31 décembre : <b className="text-foreground">{euros(progress.projection)}</b>
                 </p>
               )}
+              {data?.retrocession && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Après rétrocession ({data.retrocession.rate} %), il vous reste{' '}
+                  <b className="text-foreground">{euros(progress.year.revenue * (1 - data.retrocession.rate / 100))}</b> cette année (hors TVA).
+                </p>
+              )}
             </div>
             {!compact && <YearChart data={data} mode={mode} annual={annual} progress={progress} />}
           </div>

@@ -284,6 +284,13 @@ export default function CompensationTab({
                     ? 'Abattement forfaitaire de 34 % : vos charges réelles n’entrent pas dans le calcul.'
                     : 'Vos charges réelles sont déduites du bénéfice imposable.'}
                 </p>
+                {form.regime === 'micro_bnc' && annualRetroOut > 0 && (
+                  <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                    Ici, la rétrocession réduit ce qu’il vous reste, mais pas votre bénéfice imposable : en micro-BNC,
+                    l’abattement de 34 % est censé couvrir toutes vos charges. Faites confirmer par votre comptable la façon
+                    de déclarer vos recettes et votre rétrocession.
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2">

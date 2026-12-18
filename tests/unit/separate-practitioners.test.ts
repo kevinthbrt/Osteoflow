@@ -238,6 +238,35 @@ describe('profil séparé', () => {
   })
 })
 
+describe('réservé au titulaire sur un poste partagé', () => {
+  it('sauvegarde, restauration et appairage automatique de l’extension', async () => {
+    const collab = addCollaborator()
+    vi.doMock('@/lib/local-api-auth', () => ({ checkLocalApiToken: () => null }))
+    const backup = await import('@/app/api/settings/database/backup/route')
+    login(collab.user_id)
+    expect((await backup.GET(new Request('http://x'))).status).toBe(403)
+    const restore = await import('@/app/api/settings/database/restore/route')
+    expect((await restore.POST(new Request('http://x', { method: 'POST' }))).status).toBe(403)
+
+    const pairing = await import('@/app/api/doctolib/pairing/route')
+    const fromExtension = new Request('http://x', { headers: { 'x-osteoflow-app': '1', origin: 'chrome-extension://abc' } })
+    expect((await pairing.GET(fromExtension)).status).toBe(403)
+    const fromApp = new Request('http://x', { headers: { 'x-osteoflow-app': '1' } })
+    expect((await pairing.GET(fromApp)).status).toBe(200)
+  })
+
+  it('exporte les rétrocessions perçues pour le comptable du titulaire', async () => {
+    const collab = addCollaborator()
+    db.prepare(
+      "INSERT INTO retrocession_statements (collaborator_id, titular_id, year, month, base_amount, rate, amount_ht, vat_rate, vat_amount, amount_ttc) VALUES (?, 'titulaire', 2026, 3, 1000, 20, 200, 0, 0, 200)",
+    ).run(collab.id)
+    const { buildDatasetCsv } = await import('@/lib/export/build-export')
+    const csv = JSON.stringify(buildDatasetCsv({ dataset: 'retrocessions', fields: ['period', 'collaborator', 'amount_ht'] }, 'titulaire'))
+    expect(csv).toContain('03/2026')
+    expect(csv).toContain('Camille Collab')
+  })
+})
+
 describe('Doctolib sur un poste partagé', () => {
   it('donne un code par praticien et range l’agenda dans le bon profil', () => {
     const collab = addCollaborator()

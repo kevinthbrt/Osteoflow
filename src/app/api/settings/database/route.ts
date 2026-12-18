@@ -33,6 +33,12 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    // Poste partagé : déplacer la base concerne tous les praticiens.
+    const { hasSeparateProfiles } = await import('@/lib/database/cabinet-scope')
+    const { isTitularSession } = await import('@/lib/practitioners/separate')
+    if (hasSeparateProfiles() && !isTitularSession()) {
+      return NextResponse.json({ error: 'Réservé au titulaire du poste.' }, { status: 403 })
+    }
     const { databaseDir } = await request.json()
 
     if (databaseDir) {

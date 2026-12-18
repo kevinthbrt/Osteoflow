@@ -12,6 +12,7 @@ import { copyText } from '@/lib/utils/clipboard'
 import { useDoctolibStatus, useDoctolibStoreUrl } from '@/lib/doctolib/use-doctolib-feature'
 import Link from 'next/link'
 import { TUTORIALS } from '@/lib/tutorials/links'
+import { usePracticeRole } from '@/hooks/use-practice-role'
 
 /**
  * Mise en route de l'extension Doctolib : installation, connexion
@@ -53,7 +54,17 @@ function Step({ index, done, active, title, children }: {
 
 function ManualPairing() {
   const { toast } = useToast()
+  // Poste partagé avec un collaborateur : le code est obligatoire, un par praticien.
+  const role = usePracticeRole()?.role
+  const shared = role === 'titular' || role === 'collaborator'
   const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (shared && !open) {
+      setOpen(true)
+      if (!code) load()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shared])
   const [code, setCode] = useState<string | null>(null)
 
   const load = async (regenerate = false) => {
@@ -78,10 +89,22 @@ function ManualPairing() {
       </button>
       {open && (
         <div className="mt-3 space-y-2">
-          <p className="text-[13px] text-muted-foreground">
-            À utiliser seulement si l’extension ne se connecte pas seule : icône de l’extension, « Réglages », puis collez ce
-            code. Il empêche tout autre site d’envoyer des données à Osteoflow.
-          </p>
+          {shared ? (
+            <div className="space-y-1.5 rounded-lg bg-muted/50 p-3 text-[13px] text-muted-foreground">
+              <p className="font-medium text-foreground">Ordinateur partagé : un profil Chrome par praticien</p>
+              <p>
+                L’extension envoie l’agenda dans le profil MyOsteoflow dont elle a le code. Pour que chacun reçoive le sien,
+                chaque praticien ouvre Doctolib dans son propre profil Chrome (menu de l’avatar en haut à droite de Chrome,
+                « Ajouter »), y installe l’extension, puis colle ce code dans ses « Réglages ». Ce code est le vôtre : votre
+                collaborateur a le sien dans son profil.
+              </p>
+            </div>
+          ) : (
+            <p className="text-[13px] text-muted-foreground">
+              À utiliser seulement si l’extension ne se connecte pas seule : icône de l’extension, « Réglages », puis collez ce
+              code. Il empêche tout autre site d’envoyer des données à Osteoflow.
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <code className="select-all rounded-lg bg-muted px-3 py-1.5 font-mono text-base font-semibold tracking-widest">
               {code ?? '…'}

@@ -22,6 +22,7 @@ import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/hooks/use-toast'
 import { Download, Loader2, ShieldAlert, Table2 } from 'lucide-react'
 import { CSV_BOM } from '@/lib/export/csv'
+import { usePracticeRole } from '@/hooks/use-practice-role'
 import { EXPORT_DATASETS, preselectedFieldKeys, type ExportDataset } from '@/lib/export/datasets'
 
 interface ExportedFile {
@@ -34,6 +35,7 @@ interface ExportedFile {
 
 export function ExportDataTab() {
   const { toast } = useToast()
+  const role = usePracticeRole()?.role
   // La sélection d'un jeu de données est suivie à part de celle de ses
   // colonnes : sinon, « Tout décocher » replierait le bloc que le praticien
   // est justement en train de régler.
@@ -254,7 +256,7 @@ export function ExportDataTab() {
         </CardContent>
       </Card>
 
-      {EXPORT_DATASETS.map((dataset) => {
+      {EXPORT_DATASETS.filter((dataset) => !dataset.titularOnly || role === 'titular').map((dataset) => {
         const chosen = selectedFields[dataset.key] ?? []
         const isSelected = selectedDatasetKeys.includes(dataset.key)
 
