@@ -21,6 +21,7 @@ export async function POST(request: Request) {
         first_name: string
         last_name: string
         password_hash: string | null
+        owner_id: string | null
       } | undefined
 
     if (!practitioner) {
@@ -28,6 +29,27 @@ export async function POST(request: Request) {
         data: { user: null },
         error: { message: 'Identifiants incorrects' },
       })
+    }
+
+    // Poste partagé avec un collaborateur : chaque profil est protégé par
+    // son mot de passe, et seul un praticien séparé peut entrer sans le code
+    // PIN du titulaire (voir lib/practitioners/separate.ts).
+    const { hasSeparateProfiles, isSeparateOwner } = await import('@/lib/database/cabinet-scope')
+    const { isSessionVerified, markSessionVerified } = await import('@/lib/license-session')
+    const separate = isSeparateOwner(practitioner.owner_id, db)
+    if (hasSeparateProfiles(db)) {
+      if (!practitioner.password_hash) {
+        return NextResponse.json({
+          data: { user: null },
+          error: { message: 'Ce profil doit être protégé par un mot de passe : choisissez-en un dans Paramètres, Sécurité.' },
+        })
+      }
+      if (!separate && !isSessionVerified()) {
+        return NextResponse.json({
+          data: { user: null },
+          error: { message: 'Saisissez d’abord le code PIN du poste.' },
+        })
+      }
     }
 
     // Verify password if practitioner has one set
@@ -38,6 +60,18 @@ export async function POST(request: Request) {
           error: { message: 'Mot de passe incorrect' },
         })
       }
+    }
+
+    // Le collaborateur entre avec l'abonnement du poste, tant qu'il est valide.
+    if (separate && !isSessionVerified()) {
+      const expiry = db.prepare("SELECT value FROM app_config WHERE key = 'license_expires_at'").get() as { value?: string } | undefined
+      if (!expiry?.value || new Date(expiry.value).getTime() < Date.now()) {
+        return NextResponse.json({
+          data: { user: null },
+          error: { message: 'L’abonnement de ce poste doit être renouvelé par son titulaire.' },
+        })
+      }
+      markSessionVerified()
     }
 
     // Store current user
@@ -90,11 +124,20 @@ export async function PUT(request: Request) {
 
     // Check if practitioner has an existing password
     const practitioner = db
-      .prepare('SELECT password_hash FROM practitioners WHERE email = ?')
-      .get(email) as { password_hash: string | null } | undefined
+      .prepare('SELECT password_hash, owner_id FROM practitioners WHERE email = ?')
+      .get(email) as { password_hash: string | null; owner_id: string | null } | undefined
 
     if (!practitioner) {
       return NextResponse.json({ error: 'Praticien non trouvé' }, { status: 404 })
+    }
+
+    // Le code PIN appartient au titulaire : il ne réinitialise jamais le mot de
+    // passe d'un praticien séparé, qui passe par son code de secours.
+    if (skipOldPassword) {
+      const { isSeparateOwner } = await import('@/lib/database/cabinet-scope')
+      if (isSeparateOwner(practitioner.owner_id, db)) {
+        return NextResponse.json({ error: 'Utilisez votre code de secours.' }, { status: 403 })
+      }
     }
 
     // If already has a password, verify old password (unless skipOldPassword is set — used by forgot-password flow after PIN verification)

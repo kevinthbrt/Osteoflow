@@ -59,6 +59,8 @@ interface SimulationResponse {
     monthsElapsed: number
     revenueToDate: number
     annualisedRevenue: number
+    retrocessionToDate?: number
+    retrocessionIncome?: { ht: number; vat: number }
     month: number
     monthRevenue: number
     expenseCount: number
@@ -683,6 +685,11 @@ export default function CompensationTab({
                           {formatCurrency(context.revenueToDate)} encaissés à ce jour
                         </p>
                       )}
+                      {(context.retrocessionToDate ?? 0) > 0 && (
+                        <p className="text-[11px] text-white/60">
+                          + {formatCurrency(context.retrocessionToDate ?? 0)} de rétrocessions perçues (HT)
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -953,6 +960,7 @@ export default function CompensationTab({
               expenses={context.expenses}
               practice={context.practice}
               baselineRevenue={context.annualisedRevenue}
+              retrocessionIncome={context.retrocessionIncome}
               baselineMonthlyDraw={simulation.recommendedMonthlyDraw}
             />
           )}

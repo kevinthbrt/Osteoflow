@@ -15,18 +15,112 @@
  * éviter toute récursion de scoping.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { getDatabase } from './connection'
 
 export type ShareCategory = 'patients' | 'consultations' | 'compta' | 'objectifs' | 'stats'
 
+/**
+ * `owner` : tout ce qui appartient au praticien connecté, tous ses cabinets
+ * confondus. Ne filtre que sur un poste partagé par plusieurs praticiens
+ * (profils séparés, voir plus bas) : sur un poste à un seul praticien, le
+ * comportement est inchangé.
+ */
+export type ScopeCategory = ShareCategory | 'owner'
+
 type DB = ReturnType<typeof getDatabase>
 
-/** Catégories actuellement partagées entre les cabinets. */
+// ── Praticiens séparés sur un même poste ─────────────────────────────────
+// Chaque praticien est un « propriétaire » (practitioners.owner_id) qui
+// regroupe ses cabinets. Le titulaire du poste est le propriétaire principal
+// (app_config.cabinet_owner_id). Un collaborateur ou un assistant ajouté sur
+// le poste reçoit son propre owner_id : il ne voit ni les cabinets, ni les
+// données, ni les réglages du titulaire, et inversement.
+
+const ownerOverride = new AsyncLocalStorage<string>()
+
+/** Exécute `fn` pour le compte d'un praticien précis (envoi de l'extension Doctolib). */
+export function withOwner<T>(ownerId: string, fn: () => T): T {
+  return ownerOverride.run(ownerId, fn)
+}
+
+/** Propriétaire principal : le titulaire de l'abonnement sur ce poste. */
+export function getPrimaryOwnerId(db: DB = getDatabase()): string | null {
+  try {
+    const row = db
+      .prepare("SELECT value FROM app_config WHERE key = 'cabinet_owner_id'")
+      .get() as { value?: string } | undefined
+    if (row?.value) return row.value
+    const oldest = db
+      .prepare('SELECT owner_id FROM practitioners WHERE owner_id IS NOT NULL ORDER BY created_at ASC LIMIT 1')
+      .get() as { owner_id?: string } | undefined
+    return oldest?.owner_id ?? null
+  } catch {
+    return null
+  }
+}
+
+/** Propriétaire d'un cabinet (practitioners.id). */
+export function getOwnerOfCabinet(cabinetId: string, db: DB = getDatabase()): string | null {
+  try {
+    const row = db.prepare('SELECT owner_id FROM practitioners WHERE id = ?').get(cabinetId) as { owner_id?: string } | undefined
+    return row?.owner_id ?? null
+  } catch {
+    return null
+  }
+}
+
+/** Propriétaire pour le compte duquel on travaille : le praticien connecté. */
+export function getActiveOwnerId(db: DB = getDatabase()): string | null {
+  const forced = ownerOverride.getStore()
+  if (forced) return forced
+  const active = getActiveCabinetId(db)
+  return (active && getOwnerOfCabinet(active, db)) || getPrimaryOwnerId(db)
+}
+
+/** Vrai si plusieurs praticiens distincts partagent ce poste. */
+export function hasSeparateProfiles(db: DB = getDatabase()): boolean {
+  try {
+    const row = db
+      .prepare('SELECT COUNT(DISTINCT owner_id) AS n FROM practitioners WHERE owner_id IS NOT NULL')
+      .get() as { n: number }
+    return row.n > 1
+  } catch {
+    return false
+  }
+}
+
+/** Vrai si le profil est un praticien séparé (pas le titulaire du poste). */
+export function isSeparateOwner(ownerId: string | null | undefined, db: DB = getDatabase()): boolean {
+  if (!ownerId) return false
+  const primary = getPrimaryOwnerId(db)
+  return !!primary && ownerId !== primary
+}
+
+/**
+ * Clé de réglage propre au praticien : la clé d'origine pour le titulaire
+ * (compatibilité avec les postes existants), suffixée pour un praticien séparé.
+ */
+export function ownerScopedKey(key: string, db: DB = getDatabase(), ownerId: string | null = getActiveOwnerId(db)): string {
+  return isSeparateOwner(ownerId, db) ? `${key}@${ownerId}` : key
+}
+
+/** Cabinets (practitioners.id) d'un propriétaire. */
+export function getCabinetIdsOfOwner(ownerId: string, db: DB = getDatabase()): string[] {
+  try {
+    const rows = db.prepare('SELECT id FROM practitioners WHERE owner_id = ?').all(ownerId) as Array<{ id: string }>
+    return rows.map((r) => r.id)
+  } catch {
+    return []
+  }
+}
+
+/** Catégories actuellement partagées entre les cabinets du praticien connecté. */
 export function getSharedCategories(db: DB = getDatabase()): ShareCategory[] {
   try {
     const row = db
-      .prepare("SELECT value FROM app_config WHERE key = 'cabinet_shared_categories'")
-      .get() as { value?: string } | undefined
+      .prepare('SELECT value FROM app_config WHERE key = ?')
+      .get(ownerScopedKey('cabinet_shared_categories', db)) as { value?: string } | undefined
     if (!row?.value) return []
     const parsed = JSON.parse(row.value)
     return Array.isArray(parsed) ? (parsed as ShareCategory[]) : []
@@ -75,9 +169,14 @@ export function getOwnerCabinetIds(db: DB = getDatabase()): string[] {
  * - Cloisonnée → uniquement le cabinet actif.
  * Renvoie [] si aucun cabinet actif (ex. avant connexion) → pas de scoping.
  */
-export function getScopeCabinetIds(category: ShareCategory, db: DB = getDatabase()): string[] {
+export function getScopeCabinetIds(category: ScopeCategory, db: DB = getDatabase()): string[] {
   const activeId = getActiveCabinetId(db)
   if (!activeId) return []
+  if (category === 'owner') {
+    if (!hasSeparateProfiles(db)) return []
+    const ids = getOwnerCabinetIds(db)
+    return ids.length ? ids : [activeId]
+  }
   if (getSharedCategories(db).includes(category)) {
     const ids = getOwnerCabinetIds(db)
     return ids.length ? ids : [activeId]

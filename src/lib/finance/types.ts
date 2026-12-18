@@ -252,6 +252,12 @@ export interface SimulationInput {
   expenses: ExpenseTotals
   /** Nombre de mois couverts par la période, pour les projections. */
   monthsElapsed: number
+  /**
+   * Rétrocessions perçues d'un collaborateur, hors taxes, et la TVA facturée
+   * dessus. Ce ne sont pas des soins : la redevance échappe à l'exonération des
+   * ostéopathes, d'où une TVA à reverser même quand les actes en sont exonérés.
+   */
+  retrocessionIncome?: { ht: number; vat: number }
 }
 
 export interface ExpenseTotals {

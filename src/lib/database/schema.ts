@@ -1122,10 +1122,51 @@ export function runMigrations(db: { exec: (sql: string) => void; pragma: (sql: s
   `)
   db.exec('CREATE INDEX IF NOT EXISTS idx_referral_sources_practitioner ON referral_sources(practitioner_id, is_active);')
 
+  // Praticiens séparés sur un même poste (collaborateur, assistant) et
+  // rétrocession. Le profil séparé a son propre owner_id (voir
+  // cabinet-scope.ts) ; recovery_hash protège son code de secours, qui
+  // remplace le code PIN du titulaire pour réinitialiser son mot de passe.
+  const practColsRetro = db.pragma('table_info(practitioners)') as Array<{ name: string }>
+  const addPractCol = (name: string, type: string) => {
+    if (!practColsRetro.some((c) => c.name === name)) db.exec(`ALTER TABLE practitioners ADD COLUMN ${name} ${type};`)
+  }
+  addPractCol('recovery_hash', 'TEXT')
+  addPractCol('retro_titular_id', 'TEXT')
+  addPractCol('retro_rate', 'REAL')
+  addPractCol('retro_vat_rate', 'REAL')
+  db.exec(RETROCESSION_SQL)
+
   // Correspondance entre les identifiants d'un logiciel d'origine (OsteoTools…)
   // et les lignes créées à l'import : relancer un import ne crée aucun doublon.
   db.exec(IMPORT_LINKS_SQL)
 }
+
+/**
+ * Relevé mensuel de rétrocession : figé à la clôture du mois. Le montant est
+ * calculé sur les encaissements du collaborateur ; la clôture enregistre la
+ * charge correspondante dans sa comptabilité (expense_id) et la recette dans
+ * celle du titulaire.
+ */
+export const RETROCESSION_SQL = `
+  CREATE TABLE IF NOT EXISTS retrocession_statements (
+    id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+    collaborator_id TEXT NOT NULL REFERENCES practitioners(id),
+    titular_id TEXT NOT NULL REFERENCES practitioners(id),
+    year INTEGER NOT NULL,
+    month INTEGER NOT NULL,
+    base_amount REAL NOT NULL DEFAULT 0,
+    rate REAL NOT NULL DEFAULT 0,
+    amount_ht REAL NOT NULL DEFAULT 0,
+    vat_rate REAL NOT NULL DEFAULT 0,
+    vat_amount REAL NOT NULL DEFAULT 0,
+    amount_ttc REAL NOT NULL DEFAULT 0,
+    expense_id TEXT,
+    paid_at TEXT,
+    created_at TEXT DEFAULT (datetime('now')),
+    UNIQUE(collaborator_id, year, month)
+  );
+  CREATE INDEX IF NOT EXISTS idx_retrocession_titular ON retrocession_statements(titular_id, year);
+`
 
 export const IMPORT_LINKS_SQL = `
   CREATE TABLE IF NOT EXISTS import_links (

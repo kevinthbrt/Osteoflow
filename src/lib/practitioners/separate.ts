@@ -1,0 +1,226 @@
+/**
+ * Praticiens séparés sur un même poste : un collaborateur ou un assistant
+ * qui exerce sur l'ordinateur du titulaire, avec ses propres patients, sa
+ * comptabilité et son mot de passe.
+ *
+ * - Un abonnement couvre un poste : le profil séparé fonctionne avec
+ *   l'abonnement du titulaire, sur ce poste seulement.
+ * - Il a son propre owner_id (voir lib/database/cabinet-scope.ts) : il
+ *   n'apparaît pas dans « Changer de cabinet » du titulaire et ne voit aucune
+ *   de ses données, et inversement.
+ * - Il entre avec son mot de passe, sans le code PIN du titulaire. Son code
+ *   de secours, donné une seule fois à la création, remplace le code PIN pour
+ *   réinitialiser son mot de passe.
+ */
+
+import crypto from 'crypto'
+import { getDatabase, generateUUID } from '@/lib/database/connection'
+import { hashPassword, verifyPassword } from '@/lib/database/auth'
+import { getActiveCabinetId, getActiveOwnerId, getPrimaryOwnerId, isSeparateOwner } from '@/lib/database/cabinet-scope'
+
+type DB = ReturnType<typeof getDatabase>
+
+export const MIN_PASSWORD_LENGTH = 6
+
+export interface SeparatePractitioner {
+  id: string
+  user_id: string
+  first_name: string
+  last_name: string
+  email: string
+  retro_rate: number | null
+  retro_vat_rate: number | null
+  patient_count: number
+}
+
+const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+export function generateRecoveryCode(): string {
+  const bytes = crypto.randomBytes(12)
+  const chars = Array.from(bytes, (b) => RECOVERY_ALPHABET[b % RECOVERY_ALPHABET.length]).join('')
+  return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`
+}
+
+function normalizeRecoveryCode(code: string): string {
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, '')
+}
+
+/** Vrai si le praticien connecté est le titulaire du poste. */
+export function isTitularSession(db: DB = getDatabase()): boolean {
+  const owner = getActiveOwnerId(db)
+  return !!owner && owner === getPrimaryOwnerId(db)
+}
+
+export function isSeparatePractitionerEmail(email: string, db: DB = getDatabase()): boolean {
+  const row = db
+    .prepare('SELECT owner_id FROM practitioners WHERE lower(email) = lower(?) LIMIT 1')
+    .get(email.trim()) as { owner_id?: string } | undefined
+  return isSeparateOwner(row?.owner_id, db)
+}
+
+export function listSeparatePractitioners(db: DB = getDatabase()): SeparatePractitioner[] {
+  const primary = getPrimaryOwnerId(db)
+  if (!primary) return []
+  return db
+    .prepare(
+      `SELECT p.id, p.user_id, p.first_name, p.last_name, p.email, p.retro_rate, p.retro_vat_rate,
+              (SELECT COUNT(*) FROM patients WHERE practitioner_id = p.id) AS patient_count
+       FROM practitioners p
+       WHERE p.owner_id IS NOT NULL AND p.owner_id != ?
+       ORDER BY p.last_name, p.first_name`,
+    )
+    .all(primary) as SeparatePractitioner[]
+}
+
+export type CreateSeparateResult =
+  | { ok: true; userId: string; recoveryCode: string }
+  | { ok: false; error: string }
+
+/**
+ * Crée le profil d'un collaborateur. Le titulaire doit protéger son propre
+ * profil par un mot de passe : sinon, n'importe qui sur le poste pourrait
+ * ouvrir ses dossiers depuis l'écran de connexion.
+ */
+export function createSeparatePractitioner(
+  input: {
+    first_name: string
+    last_name: string
+    email: string
+    password: string
+    retro_rate?: number | null
+    retro_vat_rate?: number | null
+  },
+  db: DB = getDatabase(),
+): CreateSeparateResult {
+  const firstName = input.first_name.trim()
+  const lastName = input.last_name.trim()
+  const email = input.email.trim()
+  if (!firstName || !lastName || !email) return { ok: false, error: 'Prénom, nom et email sont requis.' }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'Adresse email invalide.' }
+  if (input.password.length < MIN_PASSWORD_LENGTH) {
+    return { ok: false, error: `Le mot de passe doit contenir au moins ${MIN_PASSWORD_LENGTH} caractères.` }
+  }
+
+  const titularCabinet = getActiveCabinetId(db)
+  if (!titularCabinet || !isTitularSession(db)) {
+    return { ok: false, error: 'Seul le titulaire du poste peut ajouter un praticien.' }
+  }
+  const titular = db.prepare('SELECT password_hash FROM practitioners WHERE id = ?').get(titularCabinet) as
+    | { password_hash: string | null }
+    | undefined
+  if (!titular?.password_hash) {
+    return { ok: false, error: 'Protégez d’abord votre profil par un mot de passe.' }
+  }
+
+  const taken = db.prepare('SELECT 1 FROM practitioners WHERE lower(email) = lower(?)').get(email)
+  if (taken) return { ok: false, error: 'Un profil utilise déjà cette adresse email sur ce poste.' }
+
+  const recoveryCode = generateRecoveryCode()
+  const userId = generateUUID()
+  const now = new Date().toISOString()
+  db.prepare(
+    `INSERT INTO practitioners (id, user_id, first_name, last_name, email, password_hash, owner_id,
+       recovery_hash, retro_titular_id, retro_rate, retro_vat_rate, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    generateUUID(),
+    userId,
+    firstName,
+    lastName,
+    email,
+    hashPassword(input.password),
+    generateUUID(),
+    hashPassword(normalizeRecoveryCode(recoveryCode)),
+    titularCabinet,
+    cleanRate(input.retro_rate),
+    cleanVatRate(input.retro_vat_rate),
+    now,
+    now,
+  )
+  return { ok: true, userId, recoveryCode }
+}
+
+export function cleanRate(value: unknown): number | null {
+  const n = typeof value === 'number' ? value : Number(value)
+  if (value === null || value === undefined || value === '' || !Number.isFinite(n)) return null
+  return Math.min(100, Math.max(0, Math.round(n * 100) / 100))
+}
+
+export function cleanVatRate(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number(value)
+  return n === 0.2 ? 0.2 : 0
+}
+
+export function updateRetrocessionSettings(
+  practitionerId: string,
+  settings: { retro_rate?: unknown; retro_vat_rate?: unknown },
+  db: DB = getDatabase(),
+): boolean {
+  const target = listSeparatePractitioners(db).find((p) => p.id === practitionerId)
+  if (!target) return false
+  db.prepare('UPDATE practitioners SET retro_rate = ?, retro_vat_rate = ?, updated_at = ? WHERE id = ?').run(
+    cleanRate(settings.retro_rate),
+    cleanVatRate(settings.retro_vat_rate),
+    new Date().toISOString(),
+    practitionerId,
+  )
+  return true
+}
+
+export type DeleteSeparateResult = { ok: true } | { ok: false; reason: 'not_found' | 'has_data' }
+
+/** Supprime un profil séparé vide (sans dossier patient), avec ses réglages. */
+export function deleteSeparatePractitioner(practitionerId: string, db: DB = getDatabase()): DeleteSeparateResult {
+  const target = db.prepare('SELECT id, owner_id FROM practitioners WHERE id = ?').get(practitionerId) as
+    | { id: string; owner_id: string | null }
+    | undefined
+  if (!target || !isSeparateOwner(target.owner_id, db)) return { ok: false, reason: 'not_found' }
+  const ownerId = target.owner_id as string
+  const cabinets = (db.prepare('SELECT id FROM practitioners WHERE owner_id = ?').all(ownerId) as Array<{ id: string }>).map((r) => r.id)
+  const ph = cabinets.map(() => '?').join(',')
+  const patients = db.prepare(`SELECT COUNT(*) AS n FROM patients WHERE practitioner_id IN (${ph})`).get(...cabinets) as { n: number }
+  if (patients.n > 0) return { ok: false, reason: 'has_data' }
+
+  const tables = db
+    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN ('practitioners','app_config')")
+    .all() as Array<{ name: string }>
+  const tx = db.transaction(() => {
+    for (const { name } of tables) {
+      const cols = db.pragma(`table_info(${name})`) as Array<{ name: string }>
+      for (const column of ['practitioner_id', 'cabinet_id', 'collaborator_id']) {
+        if (cols.some((c) => c.name === column)) db.prepare(`DELETE FROM ${name} WHERE ${column} IN (${ph})`).run(...cabinets)
+      }
+    }
+    db.prepare("DELETE FROM app_config WHERE key LIKE ?").run(`%@${ownerId}`)
+    db.prepare('DELETE FROM practitioners WHERE owner_id = ?').run(ownerId)
+  })
+  tx()
+  return { ok: true }
+}
+
+/** Réinitialise le mot de passe d'un profil séparé avec son code de secours. */
+export function resetWithRecoveryCode(
+  email: string,
+  recoveryCode: string,
+  newPassword: string,
+  db: DB = getDatabase(),
+): { ok: true } | { ok: false; error: string } {
+  if (newPassword.length < MIN_PASSWORD_LENGTH) {
+    return { ok: false, error: `Le mot de passe doit contenir au moins ${MIN_PASSWORD_LENGTH} caractères.` }
+  }
+  const row = db
+    .prepare('SELECT id, owner_id, recovery_hash FROM practitioners WHERE lower(email) = lower(?)')
+    .get(email.trim()) as { id: string; owner_id: string | null; recovery_hash: string | null } | undefined
+  if (!row || !isSeparateOwner(row.owner_id, db) || !row.recovery_hash) {
+    return { ok: false, error: 'Code de secours incorrect.' }
+  }
+  if (!verifyPassword(normalizeRecoveryCode(recoveryCode), row.recovery_hash)) {
+    return { ok: false, error: 'Code de secours incorrect.' }
+  }
+  db.prepare('UPDATE practitioners SET password_hash = ?, updated_at = ? WHERE owner_id = ?').run(
+    hashPassword(newPassword),
+    new Date().toISOString(),
+    row.owner_id,
+  )
+  return { ok: true }
+}

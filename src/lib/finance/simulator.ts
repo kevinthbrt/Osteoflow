@@ -38,7 +38,7 @@ export function simulate(input: SimulationInput): SimulationResult {
   const { settings, revenue, expenses } = input
   const warnings: SimulationWarning[] = []
 
-  const vat = computeVat(
+  const actsVat = computeVat(
     config,
     settings.vatRegime,
     revenue,
@@ -46,7 +46,19 @@ export function simulate(input: SimulationInput): SimulationResult {
     settings.vatRate,
   )
 
-  const revenueHt = vat.revenueExcludingVat
+  // Rétrocessions perçues : recette hors taxes en plus, et leur TVA à reverser.
+  const retro = {
+    ht: Math.max(0, input.retrocessionIncome?.ht ?? 0),
+    vat: Math.max(0, input.retrocessionIncome?.vat ?? 0),
+  }
+  const vatBalance = actsVat.due - actsVat.credit + retro.vat
+  const vat = retro.vat > 0
+    ? { ...actsVat, collected: actsVat.collected + retro.vat, due: Math.max(0, vatBalance), credit: Math.max(0, -vatBalance) }
+    : actsVat
+  // Encaissements totaux, TVA comprise : ce qui entre réellement en trésorerie.
+  const cashIn = revenue + retro.ht + retro.vat
+
+  const revenueHt = vat.revenueExcludingVat + retro.ht
 
   // Assujetti : les charges sont retenues hors taxes, la TVA étant récupérée.
   // Sinon la TVA supportée reste à la charge du praticien et fait partie du coût.
@@ -97,7 +109,7 @@ export function simulate(input: SimulationInput): SimulationResult {
   // les deux mouvements sont donc portés par des lignes distinctes.
   const optionalPaid = optionalContributions?.totalPaid ?? 0
   const availableIncome =
-    revenue -
+    cashIn -
     vat.due -
     expenses.paidTtc -
     assetPurchases -
@@ -153,8 +165,8 @@ export function simulate(input: SimulationInput): SimulationResult {
 
     monthlyProvisions,
     provisionRate:
-      revenue > 0
-        ? (social.total + activityTax + vat.due + safetyMargin) / revenue
+      cashIn > 0
+        ? (social.total + activityTax + vat.due + safetyMargin) / cashIn
         : 0,
 
     projection: buildProjection(input),

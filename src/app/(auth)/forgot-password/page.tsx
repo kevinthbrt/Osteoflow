@@ -21,6 +21,9 @@ function ForgotPasswordContent() {
   const [showConfirm, setShowConfirm] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [hasPinConfigured, setHasPinConfigured] = useState<boolean | null>(null)
+  // Praticien séparé (collaborateur) : son code de secours remplace le code PIN.
+  const [separate, setSeparate] = useState(false)
+  const [recoveryCode, setRecoveryCode] = useState('')
   const router = useRouter()
   const searchParams = useSearchParams()
   const email = searchParams.get('email') || ''
@@ -32,7 +35,13 @@ function ForgotPasswordContent() {
       .then((r) => r.json())
       .then((d) => setHasPinConfigured(!!d.has_pin))
       .catch(() => setHasPinConfigured(false))
-  }, [])
+    if (email) {
+      fetch(`/api/auth/recover?email=${encodeURIComponent(email)}`)
+        .then((r) => r.json())
+        .then((d: { separate?: boolean }) => setSeparate(!!d.separate))
+        .catch(() => {})
+    }
+  }, [email])
 
   const handleVerifyPin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -64,20 +73,28 @@ function ForgotPasswordContent() {
       toast({ variant: 'destructive', title: 'Erreur', description: 'Les mots de passe ne correspondent pas.' })
       return
     }
-    if (newPassword.length < 4) {
-      toast({ variant: 'destructive', title: 'Erreur', description: 'Le mot de passe doit contenir au moins 4 caractères.' })
+    const minLength = separate ? 6 : 4
+    if (newPassword.length < minLength) {
+      toast({ variant: 'destructive', title: 'Erreur', description: `Le mot de passe doit contenir au moins ${minLength} caractères.` })
       return
     }
     setIsLoading(true)
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password: newPassword, skipOldPassword: true }),
-      })
+      const res = separate
+        ? await fetch('/api/auth/recover', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, recovery_code: recoveryCode, password: newPassword }),
+          })
+        : await fetch('/api/auth/login', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password: newPassword, skipOldPassword: true }),
+          })
       const data = await res.json()
       if (!res.ok) {
         toast({ variant: 'destructive', title: 'Erreur', description: data.error || 'Impossible de changer le mot de passe.' })
+        if (separate) setStep('verify-pin')
         return
       }
       setStep('success')
@@ -107,7 +124,7 @@ function ForgotPasswordContent() {
           </div>
           <CardTitle className="text-2xl font-bold">Mot de passe oublié</CardTitle>
           <CardDescription>
-            {step === 'verify-pin' && 'Vérifiez votre identité avec votre code PIN'}
+            {step === 'verify-pin' && (separate ? 'Saisissez le code de secours remis à la création de votre profil' : 'Vérifiez votre identité avec votre code PIN')}
             {step === 'new-password' && 'Choisissez un nouveau mot de passe'}
             {step === 'success' && 'Mot de passe mis à jour avec succès'}
             {step === 'no-pin' && 'Récupération impossible sans PIN'}
@@ -115,7 +132,39 @@ function ForgotPasswordContent() {
         </CardHeader>
 
         <CardContent>
-          {!hasPinConfigured ? (
+          {separate && step === 'verify-pin' ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (recoveryCode.replace(/[^a-z0-9]/gi, '').length === 12) setStep('new-password')
+              }}
+              className="space-y-4"
+            >
+              <div className="space-y-2">
+                <Label htmlFor="recovery">Code de secours</Label>
+                <Input
+                  id="recovery"
+                  placeholder="XXXX-XXXX-XXXX"
+                  value={recoveryCode}
+                  onChange={(e) => setRecoveryCode(e.target.value.toUpperCase().slice(0, 14))}
+                  autoFocus
+                  className="text-center font-mono text-lg tracking-widest"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Code perdu ? Le titulaire du poste peut supprimer votre profil s&apos;il est vide, puis en créer un nouveau.
+                </p>
+              </div>
+              <Button type="submit" className="w-full" disabled={recoveryCode.replace(/[^a-z0-9]/gi, '').length !== 12}>
+                Continuer
+              </Button>
+              <Link href="/login">
+                <Button variant="ghost" className="w-full gap-2 text-muted-foreground">
+                  <ArrowLeft className="h-4 w-4" />
+                  Annuler
+                </Button>
+              </Link>
+            </form>
+          ) : !hasPinConfigured && !separate ? (
             <div className="space-y-4 text-center">
               <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
                 <p className="font-medium mb-1">Aucun PIN configuré</p>

@@ -29,6 +29,7 @@ import { DEFAULT_REFERRAL_SOURCES } from '@/lib/patients/referral-sources'
 import { CustomClinicalContentTab } from '@/components/settings/custom-clinical-content-tab'
 import { ImportDataTab } from '@/components/settings/import-data-tab'
 import { ExportDataTab } from '@/components/settings/export-data-tab'
+import { CollaboratorsTab } from '@/components/settings/collaborators-tab'
 import { localApiHeaders } from '@/lib/local-api-token'
 import { useDoctolibFeature } from '@/lib/doctolib/use-doctolib-feature'
 import { DoctolibSetupCard } from '@/components/doctolib/doctolib-setup-card'
@@ -180,6 +181,7 @@ const SETTINGS_NAV: {
       { value: 'profile', label: 'Coordonnées' },
       { value: 'invoices', label: 'Facturation' },
       { value: 'objectives', label: 'Objectifs' },
+      { value: 'collaborators', label: 'Collaborateurs' },
     ],
   },
   {
@@ -2099,6 +2101,10 @@ function SettingsPageInner() {
             <InactivitySettings />
             <PasswordSettings practitioner={practitioner} />
           </div>
+        </TabsContent>
+
+        <TabsContent value="collaborators">
+          <CollaboratorsTab />
         </TabsContent>
 
         {/* Audit Log Tab */}

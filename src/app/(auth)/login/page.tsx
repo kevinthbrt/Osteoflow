@@ -22,6 +22,7 @@ interface PractitionerItem {
   email: string
   practice_name: string | null
   has_password: boolean
+  separate?: boolean
 }
 
 export default function LoginPage() {
@@ -37,33 +38,42 @@ export default function LoginPage() {
   const [selectedPractitioner, setSelectedPractitioner] = useState<PractitionerItem | null>(null)
   const [loginPassword, setLoginPassword] = useState('')
   const [showLoginPassword, setShowLoginPassword] = useState(false)
+  // Poste partagé avec un collaborateur (profils séparés) et code PIN saisi ou non.
+  const [separateProfiles, setSeparateProfiles] = useState(false)
+  const [verified, setVerified] = useState(true)
   const router = useRouter()
   const { toast } = useToast()
   const db = createClient()
 
   useEffect(() => {
     async function load() {
-      const { data } = await db
-        .from('practitioners')
-        .select('id, user_id, first_name, last_name, email, practice_name, password_hash')
-        .order('last_name')
-      if (data) {
-        const mapped = (data as any[]).map((p: any) => ({
-          ...p,
-          has_password: !!p.password_hash,
-          password_hash: undefined,
-        }))
-        setPractitioners(mapped)
-        if (mapped.length === 0) {
-          setShowCreateForm(true)
-        }
+      const res = await fetch('/api/auth/profiles').catch(() => null)
+      if (!res?.ok) return
+      const data = (await res.json()) as {
+        verified: boolean
+        separate_profiles: boolean
+        current_user_id: string | null
+        profiles: PractitionerItem[]
+      }
+      setPractitioners(data.profiles)
+      setSeparateProfiles(data.separate_profiles)
+      setVerified(data.verified)
+      if (data.profiles.length === 0 && !data.separate_profiles) {
+        setShowCreateForm(true)
+        return
+      }
+      // Déverrouillage d'un poste partagé : on repart du profil qui était ouvert.
+      const lockMode = new URLSearchParams(window.location.search).get('mode') === 'lock'
+      if (lockMode && data.separate_profiles && data.current_user_id) {
+        const current = data.profiles.find((p) => p.user_id === data.current_user_id)
+        if (current) setSelectedPractitioner(current)
       }
     }
     load()
-  }, [db])
+  }, [])
 
   const handleSelectPractitioner = async (practitioner: PractitionerItem) => {
-    if (practitioner.has_password) {
+    if (practitioner.has_password || separateProfiles) {
       setSelectedPractitioner(practitioner)
       setLoginPassword('')
       return
@@ -210,6 +220,10 @@ export default function LoginPage() {
               ? 'Créez votre cabinet'
               : selectedPractitioner
               ? `Entrez le mot de passe pour ${selectedPractitioner.practice_name || selectedPractitioner.first_name}`
+              : separateProfiles && !verified
+              ? 'Connectez-vous avec votre mot de passe'
+              : separateProfiles
+              ? 'Sélectionnez votre profil pour continuer'
               : 'Sélectionnez votre cabinet pour continuer'}
           </CardDescription>
         </CardHeader>
@@ -303,21 +317,41 @@ export default function LoginPage() {
                         {p.practice_name ? `${p.first_name} ${p.last_name}` : p.email}
                       </p>
                     </div>
+                    {p.separate && (
+                      <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-medium text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
+                        Collaborateur
+                      </span>
+                    )}
                     {p.has_password && <Lock className="h-4 w-4 text-muted-foreground" />}
                     {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
                   </button>
                 ))}
               </div>
 
-              <Button
-                variant="outline"
-                className="w-full"
-                onClick={() => setShowCreateForm(true)}
-                disabled={isLoading}
-              >
-                <Plus className="mr-2 h-4 w-4" />
-                Ajouter un cabinet
-              </Button>
+              {separateProfiles ? (
+                // Poste partagé : les profils s'ajoutent depuis Paramètres, par le
+                // titulaire, jamais depuis l'écran de connexion.
+                !verified && (
+                  <div className="text-center">
+                    <Link
+                      href="/pin"
+                      className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-4"
+                    >
+                      Titulaire du poste : saisir le code PIN
+                    </Link>
+                  </div>
+                )
+              ) : (
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => setShowCreateForm(true)}
+                  disabled={isLoading}
+                >
+                  <Plus className="mr-2 h-4 w-4" />
+                  Ajouter un cabinet
+                </Button>
+              )}
             </div>
           ) : (
             <form onSubmit={handleCreatePractitioner} className="space-y-4">

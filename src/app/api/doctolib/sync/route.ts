@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { isDay, syncAgenda } from '@/lib/doctolib/agenda'
-import { isValidPairingCode, recordExtensionSeen, recordImport } from '@/lib/doctolib/server'
+import { ownerForPairingCode, recordExtensionSeen, recordImport } from '@/lib/doctolib/server'
+import { withOwner } from '@/lib/database/cabinet-scope'
 
 export const dynamic = 'force-dynamic'
 
@@ -9,7 +10,10 @@ export const dynamic = 'force-dynamic'
  * rendez-vous des jours `start` à `end`. Voir lib/doctolib/agenda.ts.
  */
 export async function POST(request: Request) {
-  if (!isValidPairingCode(request.headers.get('x-osteoflow-token'))) {
+  // Le code désigne le praticien : son agenda va dans son profil, quel que
+  // soit le profil ouvert à ce moment sur le poste.
+  const owner = ownerForPairingCode(request.headers.get('x-osteoflow-token'))
+  if (!owner) {
     return NextResponse.json({ error: 'Code d’appairage incorrect' }, { status: 401 })
   }
   let body: { start?: unknown; end?: unknown; appointments?: unknown; version?: unknown }
@@ -21,8 +25,12 @@ export async function POST(request: Request) {
   if (!isDay(body.start) || !isDay(body.end)) {
     return NextResponse.json({ error: 'Période invalide' }, { status: 400 })
   }
-  const summary = syncAgenda({ start: body.start, end: body.end, appointments: body.appointments })
-  recordExtensionSeen(body.version)
-  recordImport(summary.received)
+  const { start, end, appointments, version } = body
+  const summary = withOwner(owner, () => {
+    const result = syncAgenda({ start, end, appointments })
+    recordExtensionSeen(version)
+    recordImport(result.received)
+    return result
+  })
   return NextResponse.json({ ok: true, ...summary, count: summary.received })
 }

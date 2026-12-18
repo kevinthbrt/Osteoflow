@@ -10,6 +10,7 @@
  */
 
 import { getDatabase, generateUUID } from './connection'
+import { getActiveOwnerId } from './cabinet-scope'
 import crypto from 'crypto'
 
 export interface LocalUser {
@@ -222,7 +223,8 @@ export interface CabinetInfo {
  */
 export function listCabinets(): CabinetInfo[] {
   const db = getDatabase()
-  const ownerId = getCabinetOwnerId()
+  // Les cabinets du praticien connecté : jamais ceux d'un autre praticien du poste.
+  const ownerId = getActiveOwnerId(db) || getCabinetOwnerId()
   const currentUserRow = db
     .prepare("SELECT value FROM app_config WHERE key = 'current_user_id'")
     .get() as { value?: string } | undefined
@@ -245,7 +247,7 @@ export type DeleteCabinetResult =
  */
 export function deleteCabinet(userId: string): DeleteCabinetResult {
   const db = getDatabase()
-  const ownerId = getCabinetOwnerId()
+  const ownerId = getActiveOwnerId(db) || getCabinetOwnerId()
 
   const target = db
     .prepare('SELECT id, user_id FROM practitioners WHERE user_id = ? AND owner_id = ?')

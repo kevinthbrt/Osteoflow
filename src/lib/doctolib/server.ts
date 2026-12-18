@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import { getDatabase } from '@/lib/database/connection'
+import { ownerScopedKey } from '@/lib/database/cabinet-scope'
 
 /**
  * Stockage local de l'import Doctolib (table app_config du poste) et contrôle
@@ -20,25 +21,46 @@ function randomCode(): string {
   return `${chars.slice(0, 4)}-${chars.slice(4)}`
 }
 
+/**
+ * Un code par praticien : sur un poste partagé, l'extension du titulaire et
+ * celle d'un collaborateur envoient chacune leur agenda dans le bon profil.
+ */
 export function getPairingCode(regenerate = false): string {
   const db = getDatabase()
+  const key = ownerScopedKey(TOKEN_KEY, db)
   if (!regenerate) {
-    const row = db.prepare('SELECT value FROM app_config WHERE key = ?').get(TOKEN_KEY) as { value: string } | undefined
+    const row = db.prepare('SELECT value FROM app_config WHERE key = ?').get(key) as { value: string } | undefined
     if (row?.value) return row.value
   }
   const code = randomCode()
-  db.prepare('INSERT OR REPLACE INTO app_config (key, value) VALUES (?, ?)').run(TOKEN_KEY, code)
+  db.prepare('INSERT OR REPLACE INTO app_config (key, value) VALUES (?, ?)').run(key, code)
   return code
 }
 
-export function isValidPairingCode(candidate: string | null): boolean {
-  if (!candidate) return false
-  const db = getDatabase()
-  const row = db.prepare('SELECT value FROM app_config WHERE key = ?').get(TOKEN_KEY) as { value: string } | undefined
-  if (!row?.value) return false
-  const expected = Buffer.from(row.value.toUpperCase())
+function sameCode(stored: string, candidate: string): boolean {
+  const expected = Buffer.from(stored.toUpperCase())
   const given = Buffer.from(candidate.trim().toUpperCase())
   return expected.length === given.length && crypto.timingSafeEqual(expected, given)
+}
+
+/** Praticien (owner_id) auquel appartient ce code d'appairage, ou null. */
+export function ownerForPairingCode(candidate: string | null): string | null {
+  if (!candidate) return null
+  const db = getDatabase()
+  const owners = db
+    .prepare('SELECT DISTINCT owner_id FROM practitioners WHERE owner_id IS NOT NULL')
+    .all() as Array<{ owner_id: string }>
+  for (const { owner_id } of owners) {
+    const row = db
+      .prepare('SELECT value FROM app_config WHERE key = ?')
+      .get(ownerScopedKey(TOKEN_KEY, db, owner_id)) as { value: string } | undefined
+    if (row?.value && sameCode(row.value, candidate)) return owner_id
+  }
+  return null
+}
+
+export function isValidPairingCode(candidate: string | null): boolean {
+  return ownerForPairingCode(candidate) !== null
 }
 
 export function isAppRequest(request: Request): boolean {
@@ -59,7 +81,7 @@ export interface DoctolibExtensionStatus {
 }
 
 function readJson<T>(key: string): T | null {
-  const row = getDatabase().prepare('SELECT value FROM app_config WHERE key = ?').get(key) as { value: string } | undefined
+  const row = getDatabase().prepare('SELECT value FROM app_config WHERE key = ?').get(ownerScopedKey(key)) as { value: string } | undefined
   if (!row) return null
   try {
     return JSON.parse(row.value) as T
@@ -69,7 +91,7 @@ function readJson<T>(key: string): T | null {
 }
 
 function writeJson(key: string, value: unknown) {
-  getDatabase().prepare('INSERT OR REPLACE INTO app_config (key, value) VALUES (?, ?)').run(key, JSON.stringify(value))
+  getDatabase().prepare('INSERT OR REPLACE INTO app_config (key, value) VALUES (?, ?)').run(ownerScopedKey(key), JSON.stringify(value))
 }
 
 export function recordExtensionSeen(version: unknown) {

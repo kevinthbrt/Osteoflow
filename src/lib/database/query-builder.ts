@@ -17,7 +17,7 @@
 
 import { getDatabase, generateUUID } from './connection'
 import { BOOLEAN_FIELDS, JSON_FIELDS } from './schema'
-import { getScopeCabinetIds, getActiveCabinetId, type ShareCategory } from './cabinet-scope'
+import { getScopeCabinetIds, getActiveCabinetId, type ScopeCategory } from './cabinet-scope'
 
 /**
  * Table/column names reach this module as plain strings coming straight from
@@ -41,7 +41,7 @@ function assertSafeIdentifier(name: string, kind: string): string {
  * - 'via'    : on filtre par sous-requête sur une table parente déjà cloisonnée
  */
 const CABINET_SCOPE: Record<string, {
-  category: ShareCategory
+  category: ScopeCategory
   column?: string
   via?: { sql: (placeholders: string) => string }
 }> = {
@@ -57,6 +57,48 @@ const CABINET_SCOPE: Record<string, {
     category: 'patients',
     via: { sql: (ph) => `patient_id IN (SELECT id FROM patients WHERE practitioner_id IN (${ph}))` },
   },
+
+  // Données et réglages du praticien connecté, tous ses cabinets confondus.
+  // Sans effet sur un poste à un seul praticien ; sur un poste partagé avec un
+  // collaborateur, chacun ne voit que les siens (notifications, courriers,
+  // modèles, Ma journée, charges…).
+  ...ownerScoped(
+    ['session_types', 'conversations', 'email_settings', 'email_templates', 'message_templates',
+      'scheduled_tasks', 'audit_logs', 'saved_reports', 'exercise_prescription_templates',
+      'survey_responses', 'manual_revenue_entries', 'generated_letters', 'custom_clinical_content',
+      'daily_plan_items', 'email_campaigns', 'finance_settings', 'custom_advice', 'import_links'],
+    'practitioner_id',
+  ),
+  ...ownerScoped(['expenses', 'fixed_assets'], 'cabinet_id'),
+  messages: {
+    category: 'owner',
+    via: { sql: (ph) => `conversation_id IN (SELECT id FROM conversations WHERE practitioner_id IN (${ph}))` },
+  },
+  consultation_attachments: {
+    category: 'owner',
+    via: { sql: (ph) => `consultation_id IN (SELECT c.id FROM consultations c JOIN patients p ON p.id = c.patient_id WHERE p.practitioner_id IN (${ph}))` },
+  },
+  ...Object.fromEntries(
+    ['exercise_prescriptions', 'exercise_programs', 'exercise_adherence_reports', 'email_campaign_recipients'].map((table) => [
+      table,
+      {
+        category: 'owner' as const,
+        via: { sql: (ph: string) => `patient_id IN (SELECT id FROM patients WHERE practitioner_id IN (${ph}))` },
+      },
+    ]),
+  ),
+  exercise_prescription_items: {
+    category: 'owner',
+    via: { sql: (ph) => `prescription_id IN (SELECT e.id FROM exercise_prescriptions e JOIN patients p ON p.id = e.patient_id WHERE p.practitioner_id IN (${ph}))` },
+  },
+  exercise_program_changes: {
+    category: 'owner',
+    via: { sql: (ph) => `program_id IN (SELECT g.id FROM exercise_programs g JOIN patients p ON p.id = g.patient_id WHERE p.practitioner_id IN (${ph}))` },
+  },
+}
+
+function ownerScoped(tables: string[], column: string): Record<string, { category: ScopeCategory; column: string }> {
+  return Object.fromEntries(tables.map((table) => [table, { category: 'owner' as const, column }]))
 }
 
 interface Condition {

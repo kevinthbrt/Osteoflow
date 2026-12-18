@@ -330,12 +330,22 @@ export async function GET(request: Request) {
       ),
     }
 
+    // Rétrocessions perçues des collaborateurs du poste (mois clôturés),
+    // projetées sur l'année au même rythme que les recettes.
+    const { receivedTotals } = await import('@/lib/finance/retrocession')
+    const retroReceived = receivedTotals(cabinetIds, year, undefined, rawDb)
+    const retrocessionIncome = {
+      ht: retroReceived.ht * annualisationFactor,
+      vat: retroReceived.vat * annualisationFactor,
+    }
+
     const simulation = simulate({
       year,
       settings,
       revenue: annualisedRevenue,
       expenses: annualisedExpenses,
       monthsElapsed: 12,
+      retrocessionIncome,
     })
 
     simulation.warnings.push(...crossModeWarnings)
@@ -385,6 +395,9 @@ export async function GET(request: Request) {
         month: selectedMonth,
         monthRevenue: monthRevenueRow.total + monthManualRow.total,
         manualRevenue: manualRow.total,
+        // Rétrocessions perçues à ce jour (hors taxes) et leur projection annuelle.
+        retrocessionToDate: retroReceived.ht,
+        retrocessionIncome,
         expenseCount: expenseRows.length,
         inputMode: settings.inputMode,
         setup,
