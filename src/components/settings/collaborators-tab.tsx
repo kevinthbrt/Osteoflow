@@ -7,6 +7,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useToast } from '@/hooks/use-toast'
+import Link from 'next/link'
+import { TUTORIALS } from '@/lib/tutorials/links'
 import { Copy, KeyRound, Loader2, Lock, Plus, Trash2, Users } from 'lucide-react'
 
 interface Collaborator {
@@ -186,7 +188,10 @@ export function CollaboratorsTab() {
             <CardDescription>
               Un collaborateur ou un assistant qui travaille sur cet ordinateur a son propre profil : ses patients, ses
               factures et sa comptabilité, protégés par son mot de passe. Vos dossiers patients restent séparés, sauf si vous
-              choisissez de les partager. Il entre avec son mot de passe, sans votre code PIN.
+              choisissez de les partager. Il entre avec son mot de passe, sans votre code PIN.{' '}
+              <Link href={TUTORIALS.collaborateur} className="font-medium text-primary hover:underline">
+                Voir le tutoriel
+              </Link>
             </CardDescription>
           </div>
           <Button onClick={() => setShowAdd(true)} className="shrink-0 gap-2">
