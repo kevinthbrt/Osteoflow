@@ -225,7 +225,8 @@ function SettingsPageInner() {
   const doctolibVisible = useDoctolibFeature()
   const practiceRole = usePracticeRole()
   const settingsNav = (doctolibVisible ? SETTINGS_NAV : SETTINGS_NAV.filter((c) => c.key !== 'integrations')).map((c) =>
-    practiceRole?.role === 'collaborator' ? { ...c, items: c.items.filter((it) => it.value !== 'collaborators') } : c,
+    // Le code PIN et les collaborateurs sont l'affaire du titulaire du poste.
+    practiceRole?.role === 'collaborator' ? { ...c, items: c.items.filter((it) => it.value !== 'collaborators' && it.value !== 'security') } : c,
   )
   const activeCategory = settingsNav.find((c) => c.items.some((i) => i.value === activeTab)) ?? settingsNav[0]
   const [practitioner, setPractitioner] = useState<Practitioner | null>(null)
@@ -2436,6 +2437,8 @@ function SettingsPageInner() {
  * Storage settings component for managing database location.
  */
 function StorageSettings() {
+  // Poste partagé : l'emplacement de la base concerne tous les praticiens.
+  const isCollaborator = usePracticeRole()?.role === 'collaborator'
   const [dbInfo, setDbInfo] = useState<{
     currentDir: string
     defaultDir: string
@@ -2513,6 +2516,8 @@ function StorageSettings() {
   if (isLoading) {
     return <Card><CardContent className="p-6"><Loader2 className="h-6 w-6 animate-spin mx-auto" /></CardContent></Card>
   }
+
+  if (isCollaborator) return <BackupRestoreSettings />
 
   return (
     <div className="space-y-6">
