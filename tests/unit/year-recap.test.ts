@@ -29,6 +29,8 @@ describe('récap de l’année', () => {
     const r = run({ consultations: [visit('a', '2025-03-01T10:00'), visit('a', '2026-03-01T10:00'), visit('b', '2026-04-01T11:00')] })
     expect(r.startedOn).toBeNull()
     expect(r.patients.newcomers).toBe(1)
+    // Les séances de 2025 ne comptent pas : égalité entre a et b sur 2026.
+    expect(r.patients).toMatchObject({ mostVisits: 1, mostVisitsIds: ['a', 'b'] })
     expect(r.revenue.missingMonths).toEqual([])
   })
 

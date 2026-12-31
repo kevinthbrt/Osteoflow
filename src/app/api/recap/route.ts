@@ -60,9 +60,13 @@ export async function GET(request: Request) {
       .prepare('SELECT amount FROM annual_objectives WHERE practitioner_id = ? AND year = ?')
       .get(practitioner.id, year) as { amount: number } | undefined
 
-    return NextResponse.json(
-      computeYearRecap({ year, now, consultations, patients, surveys, payments, manual, objective: objective?.amount ?? null }),
-    )
+    const recap = computeYearRecap({ year, now, consultations, patients, surveys, payments, manual, objective: objective?.amount ?? null })
+
+    // Nom du patient le plus assidu : affiché seulement à la demande, jamais
+    // dans l'image à partager.
+    const nameOf = raw.prepare('SELECT id, first_name, last_name FROM patients WHERE id = ?')
+    const topPatients = recap.patients.mostVisitsIds.slice(0, 5).map((id) => nameOf.get(id))
+    return NextResponse.json({ ...recap, topPatients })
   } catch (error) {
     console.error('[recap GET]', error)
     return NextResponse.json({ error: 'Erreur serveur' }, { status: 500 })

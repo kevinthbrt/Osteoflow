@@ -142,7 +142,38 @@ function ShareSlide({ recap }: { recap: YearRecap }) {
   )
 }
 
-function buildSlides(r: YearRecap): Slide[] {
+interface TopPatient {
+  id: string
+  first_name: string
+  last_name: string
+}
+
+/** Réponse de l'API : le bilan, plus les noms qui ne sortent pas de cet écran. */
+type RecapResponse = YearRecap & { topPatients?: TopPatient[] }
+
+/** Le nom reste caché tant qu'on ne le demande pas : l'écran peut être vu. */
+function TopPatients({ patients }: { patients: TopPatient[] }) {
+  const [open, setOpen] = useState(false)
+  if (!patients.length) return null
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-1 block font-semibold underline underline-offset-4">
+        {patients.length > 1 ? 'Voir qui ils sont' : 'Voir qui c’est'}
+      </button>
+    )
+  }
+  return (
+    <span className="mt-1 flex flex-col items-start gap-1">
+      {patients.map((p) => (
+        <Link key={p.id} href={`/patients/${p.id}`} className="font-semibold underline underline-offset-4">
+          {p.first_name} {p.last_name}
+        </Link>
+      ))}
+    </span>
+  )
+}
+
+function buildSlides(r: RecapResponse): Slide[] {
   const slides: Slide[] = []
   const add = (id: string, tone: keyof typeof TONES, content: ReactNode) => slides.push({ id, tone: TONES[tone], content })
   const since = r.startedOn ? longDate(r.startedOn) : null
@@ -189,7 +220,11 @@ function buildSlides(r: YearRecap): Slide[] {
           <p><b className="block text-4xl font-extrabold">{nb(r.patients.returning)}</b>vu{r.patients.returning > 1 ? 's' : ''} plusieurs fois</p>
         )}
         {r.patients.mostVisits > 2 && (
-          <p><b className="block text-4xl font-extrabold">{nb(r.patients.mostVisits)}</b>séances pour votre patient le plus assidu</p>
+          <div>
+            <b className="block text-4xl font-extrabold">{nb(r.patients.mostVisits)}</b>
+            séances pour {r.patients.mostVisitsIds.length > 1 ? 'chacun de vos patients les plus assidus' : 'votre patient le plus assidu'}
+            <TopPatients patients={r.topPatients ?? []} />
+          </div>
         )}
       </div>
     </>
@@ -297,7 +332,7 @@ function buildSlides(r: YearRecap): Slide[] {
 
 export function YearRecapStory({ year }: { year: number | null }) {
   const router = useRouter()
-  const [recap, setRecap] = useState<YearRecap | null>(null)
+  const [recap, setRecap] = useState<RecapResponse | null>(null)
   const [failed, setFailed] = useState(false)
   const [index, setIndex] = useState(0)
   const [mounted, setMounted] = useState(false)

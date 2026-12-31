@@ -64,6 +64,8 @@ export interface YearRecap {
     returning: number
     newcomers: number | null
     mostVisits: number
+    /** Patients qui totalisent ce maximum (plusieurs en cas d'égalité) */
+    mostVisitsIds: string[]
   }
   motifs: Array<{ label: string; count: number }>
   feedback: { answers: number; better: number; same: number; worse: number } | null
@@ -148,6 +150,7 @@ export function computeYearRecap(input: RecapInput): YearRecap {
 
   const patientIds = [...visits.keys()]
   const newcomers = startedInYear ? null : patientIds.filter((id) => !seenBefore.has(id)).length
+  const mostVisits = Math.max(0, ...visits.values())
   const returning = [...visits.values()].filter((n) => n > 1).length
 
   const sources = new Map<string, number>()
@@ -192,7 +195,7 @@ export function computeYearRecap(input: RecapInput): YearRecap {
       favoriteWeekday: total ? Number(topEntry(weekdays)![0]) : null,
       favoriteHour: hoursReliable ? Number(topEntry(hours)![0]) : null,
     },
-    patients: { total: visits.size, returning, newcomers, mostVisits: Math.max(0, ...visits.values()) },
+    patients: { total: visits.size, returning, newcomers, mostVisits, mostVisitsIds: patientIds.filter((id) => visits.get(id) === mostVisits) },
     motifs: motifList,
     feedback:
       answered.length >= MIN_SURVEYS
