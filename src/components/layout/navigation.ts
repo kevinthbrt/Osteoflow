@@ -84,6 +84,7 @@ export const settingsNavItem: NavItem = {
 const extraPages: Array<Pick<NavItem, 'name' | 'href' | 'description'>> = [
   { name: 'Changelog', href: '/changelog', description: 'Historique des mises à jour' },
   { name: 'Import', href: '/import', description: 'Importer des données' },
+  { name: 'Mon année', href: '/recap', description: 'Le récap de votre année' },
 ]
 
 export const allNavItems: NavItem[] = [

@@ -31,6 +31,8 @@ import {
   Download,
   UserPlus,
 } from 'lucide-react'
+import Link from 'next/link'
+import { recapYearFor } from '@/lib/recap/year-recap'
 import { formatCurrency } from '@/lib/utils'
 import { referralStatLabel, UNKNOWN_SOURCE_LABEL } from '@/lib/patients/referral-sources'
 import { getCurrencySymbol } from '@/lib/utils/currency'
@@ -481,6 +483,9 @@ export default function StatisticsPage() {
           </p>
         </div>
         <div className="flex gap-2">
+          <Button size="sm" asChild>
+            <Link href="/recap">Mon année {recapYearFor(new Date())}</Link>
+          </Button>
           <Button variant="outline" size="sm" onClick={exportCSV}>
             <Download className="h-4 w-4 mr-2" />
             Exporter

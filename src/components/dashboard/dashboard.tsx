@@ -1,6 +1,7 @@
 'use client'
 
 import { BanniereNoel } from '@/components/noel/noel'
+import { RecapBanner } from '@/components/recap/recap-banner'
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
@@ -406,6 +407,8 @@ export function Dashboard({ practitioner, practitionerEmail, stats, unpaidInvoic
       <BanniereNoel
         voeux="Toute l’équipe MyOsteoflow vous souhaite de belles fêtes de fin d’année."
       />
+
+      <RecapBanner />
 
       <DashboardHero firstName={practitioner.first_name} plan={plan} editing={editing} onOrganize={startEditing} />
 
