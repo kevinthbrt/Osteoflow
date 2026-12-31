@@ -19,6 +19,21 @@ export interface ChangelogEntry {
  */
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.28.0',
+    date: '2026-12-31',
+    title: 'Votre année 2026, et cap sur 2027',
+    changes: [
+      { type: 'feature', text: "« Mon année 2026 » : votre bilan en plein écran, page après page. Séances, patients, calendrier de l’année, motifs, retours des questionnaires, chiffre d’affaires face à l’objectif, et un titre pour résumer le tout. À ouvrir depuis l’accueil jusqu’au 31 janvier, puis depuis Statistiques." },
+      { type: 'feature', text: "Vous avez commencé en cours d’année ? Séances et patients sont comptés depuis votre première séance enregistrée, et le chiffre d’affaires inclut vos saisies manuelles de Comptabilité. Rien n’est inventé pour les mois d’avant." },
+      { type: 'feature', text: "Une image à partager, à télécharger à la fin du bilan : seulement des totaux, aucun nom de patient, et votre chiffre d’affaires uniquement si vous cochez la case. Tout est calculé sur votre ordinateur." },
+      { type: 'feature', text: "Comptabilité : choisissez l’année affichée dans « Charges » et « Ma rémunération », pour retrouver 2026 au moment de votre déclaration. « Recettes » propose aussi « Année dernière »." },
+      { type: 'improvement', text: "« Ma rémunération » projette chaque charge selon sa récurrence : une assurance annuelle payée en janvier compte une seule fois, un loyer mensuel est projeté jusqu’en décembre. Vérifiez la récurrence de vos charges : « Ponctuelle » est le choix par défaut." },
+      { type: 'improvement', text: "Votre objectif de chiffre d’affaires est gardé année par année : fixer celui de 2027 n’efface plus celui de 2026." },
+      { type: 'fix', text: "Collaborateurs : une rétrocession pas encore clôturée est maintenant déduite en entier dans « Ma rémunération ». Les cotisations et l’impôt estimés étaient trop élevés." },
+      { type: 'fix', text: "Statistiques : le montant moyen par consultation ne tient plus compte des recettes saisies à la main, qui le gonflaient." },
+    ],
+  },
+  {
     version: '1.27.0',
     date: '2026-12-18',
     title: 'Un collaborateur sur votre poste',
