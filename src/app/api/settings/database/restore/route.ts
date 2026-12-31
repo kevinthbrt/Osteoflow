@@ -19,14 +19,13 @@ export async function POST(request: Request) {
   }
 
   try {
-    const formData = await request.formData()
-    const file = formData.get('file') as File | null
-    if (!file) {
+    // Le fichier arrive en corps brut, pas en multipart : request.formData()
+    // échoue sur tout envoi de fichier avec le Node embarqué par Electron 28
+    // (undici 5.26.3), ce qui rendait la restauration impossible.
+    const buffer = Buffer.from(await request.arrayBuffer())
+    if (buffer.length === 0) {
       return NextResponse.json({ error: 'Aucun fichier fourni' }, { status: 400 })
     }
-
-    const bytes = await file.arrayBuffer()
-    const buffer = Buffer.from(bytes)
 
     // Validate SQLite magic bytes
     const magic = buffer.slice(0, 16).toString('utf8')
@@ -37,6 +36,10 @@ export async function POST(request: Request) {
     const db = getDatabase()
     const dbPath = db.name
     const backupPath = dbPath + '.pre-restore-' + Date.now()
+
+    // Rapatrie le journal WAL dans le fichier principal : sans cela, la copie de
+    // secours ne contiendrait pas les dernières saisies.
+    db.pragma('wal_checkpoint(TRUNCATE)')
 
     // Backup current DB before overwriting
     fs.copyFileSync(dbPath, backupPath)
