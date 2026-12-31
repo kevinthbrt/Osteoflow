@@ -1,3 +1,4 @@
+import { readFormData } from '@/lib/read-form-data'
 import { NextResponse } from 'next/server'
 
 export async function POST(request: Request) {
@@ -15,7 +16,7 @@ export async function POST(request: Request) {
 
     const contentType = request.headers.get('content-type') || ''
     if (contentType.includes('multipart/form-data')) {
-      const form = await request.formData()
+      const form = await readFormData(request)
       conversationId = form.get('conversationId') as string
       patientEmail = form.get('patientEmail') as string
       patientName = form.get('patientName') as string

@@ -1,3 +1,4 @@
+import { readFormData } from '@/lib/read-form-data'
 import { NextResponse } from 'next/server'
 import { getDatabase } from '@/lib/database/connection'
 import { createClient } from '@/lib/db/server'
@@ -13,7 +14,7 @@ export async function POST(request: Request) {
     const { data: { user } } = await db.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const formData = await request.formData()
+    const formData = await readFormData(request)
     const messageId = formData.get('message_id') as string | null
     const files = formData.getAll('files') as File[]
 
