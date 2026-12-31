@@ -209,6 +209,10 @@ export default function RevenueTab() {
       case 'year':
         start = new Date(today.getFullYear(), 0, 1)
         break
+      case 'last_year':
+        setStartDate(`${today.getFullYear() - 1}-01-01`)
+        setEndDate(`${today.getFullYear() - 1}-12-31`)
+        return
       case 'custom':
         return // Don't change dates for custom
     }
@@ -594,6 +598,7 @@ export default function RevenueTab() {
               <SelectItem value="week">Cette semaine</SelectItem>
               <SelectItem value="month">Ce mois</SelectItem>
               <SelectItem value="year">Cette année</SelectItem>
+              <SelectItem value="last_year">Année dernière</SelectItem>
               <SelectItem value="custom">Personnalisé</SelectItem>
             </SelectContent>
           </Select>

@@ -101,13 +101,16 @@ export async function GET(request: Request) {
     // Charges de l'année, avec la quote-part professionnelle appliquée.
     const expenseRows = rawDb
       .prepare(
-        `SELECT category, amount_ht, vat_amount, amount_ttc, deductible_share
+        `SELECT category, label, expense_date, recurrence, amount_ht, vat_amount, amount_ttc, deductible_share
          FROM expenses
          WHERE cabinet_id IN (${ph})
            AND expense_date >= ? AND expense_date <= ?`,
       )
       .all(...cabinetIds, firstOfYear, lastOfYear) as Array<{
       category: string
+      label: string
+      expense_date: string
+      recurrence: string
       amount_ht: number
       vat_amount: number
       amount_ttc: number
@@ -124,7 +127,17 @@ export async function GET(request: Request) {
       for (const m of monthsForCollaborator(asCollaborator, year, now, rawDb)) {
         if (m.statementId || m.ttc <= 0) continue
         pendingRetrocession += m.ttc
-        expenseRows.push({ category: 'retrocession', amount_ht: m.ht, vat_amount: m.vat, amount_ttc: m.ttc, deductible_share: 1 })
+        expenseRows.push({
+          category: 'retrocession',
+          label: 'Rétrocession à venir',
+          expense_date: `${year}-${String(m.month).padStart(2, '0')}-01`,
+          recurrence: 'once',
+          amount_ht: m.ht,
+          vat_amount: m.vat,
+          amount_ttc: m.ttc,
+          // En pourcentage, comme la colonne de la table expenses.
+          deductible_share: 100,
+        })
       }
     }
 
@@ -151,6 +164,41 @@ export async function GET(request: Request) {
     // sociale. Les traiter comme une charge ordinaire minorerait l'Urssaf.
     let socialContributionsRecorded = 0
 
+    // Rythme des recettes, en jours travaillés (voir plus bas).
+    let annualisationFactor = 1
+    let isEarlyYear = false
+    if (year === now.getFullYear()) {
+      const { resolveWorkingWeekdays, workingDayRatio } = await import(
+        '@/lib/utils/working-days'
+      )
+      const rawWeekdays = practitioner.working_weekdays
+      const weekdays = resolveWorkingWeekdays(
+        Array.isArray(rawWeekdays)
+          ? rawWeekdays
+          : typeof rawWeekdays === 'string'
+            ? (JSON.parse(rawWeekdays || 'null') as number[] | null)
+            : null,
+        practitioner.working_days_per_week ?? 4,
+      )
+      const elapsedRatio = workingDayRatio(
+        new Date(year, 0, 1),
+        new Date(year + 1, 0, 1),
+        new Date(now.getFullYear(), now.getMonth(), now.getDate()),
+        weekdays,
+      )
+      // Plancher à ~2 semaines : en tout début d'année, le ratio tendrait vers
+      // zéro et ferait exploser la projection.
+      isEarlyYear = elapsedRatio < 1 / 12
+      annualisationFactor = 1 / Math.max(elapsedRatio, 14 / 365)
+    }
+
+    // Chaque charge se projette selon sa récurrence, pas au rythme des recettes.
+    const { annualExpenseWeights } = await import('@/lib/finance/projection')
+    const weights =
+      year === now.getFullYear()
+        ? annualExpenseWeights(expenseRows, now.getMonth() + 1, annualisationFactor)
+        : expenseRows.map(() => 1)
+
     if (settings.inputMode === 'simple') {
       expenses.deductibleHt = settings.simple.annualExpenses
       expenses.deductibleVat = settings.simple.annualExpensesVat
@@ -158,11 +206,12 @@ export async function GET(request: Request) {
         settings.simple.annualExpenses + settings.simple.annualExpensesVat
       expenses.flatAllowances = settings.simple.flatAllowances
     } else {
-      for (const row of expenseRows) {
+      for (const [index, row] of expenseRows.entries()) {
         const share = Math.min(1, Math.max(0, (row.deductible_share ?? 100) / 100))
+        const weight = weights[index]
 
         expenses.byCategory[row.category] =
-          (expenses.byCategory[row.category] ?? 0) + row.amount_ttc
+          (expenses.byCategory[row.category] ?? 0) + row.amount_ttc * weight
 
         if (!reducesSocialBase(row.category)) {
           // Le décaissement est porté par la régularisation, que le simulateur
@@ -173,14 +222,14 @@ export async function GET(request: Request) {
 
         if (isFlatAllowance(row.category)) {
           // Forfait : déduit du bénéfice, mais aucun décaissement professionnel.
-          expenses.flatAllowances += row.amount_ttc * share
+          expenses.flatAllowances += row.amount_ttc * share * weight
           continue
         }
 
-        expenses.deductibleHt += row.amount_ht * share
-        expenses.deductibleVat += row.vat_amount * share
+        expenses.deductibleHt += row.amount_ht * share * weight
+        expenses.deductibleVat += row.vat_amount * share * weight
         // Le décaissement est intégral, même quand une partie n'est pas déductible.
-        expenses.paidTtc += row.amount_ttc
+        expenses.paidTtc += row.amount_ttc * weight
       }
     }
 
@@ -252,6 +301,15 @@ export async function GET(request: Request) {
       })
     }
 
+    if (isEarlyYear) {
+      crossModeWarnings.push({
+        key: 'early_year',
+        severity: 'info',
+        message:
+          'L’année commence : la projection repose sur quelques jours d’activité et peut beaucoup varier. Elle devient fiable à partir de février.',
+      })
+    }
+
     if (settings.inputMode === 'simple' && depreciation.totalPurchasesTtc > 0) {
       crossModeWarnings.push({
         key: 'asset_purchase_simple_mode',
@@ -297,52 +355,7 @@ export async function GET(request: Request) {
       objectivesHref: '/settings?tab=objectives',
     }
 
-    let annualisationFactor = 1
-    if (year === now.getFullYear()) {
-      const { resolveWorkingWeekdays, workingDayRatio } = await import(
-        '@/lib/utils/working-days'
-      )
-      const rawWeekdays = practitioner.working_weekdays
-      const weekdays = resolveWorkingWeekdays(
-        Array.isArray(rawWeekdays)
-          ? rawWeekdays
-          : typeof rawWeekdays === 'string'
-            ? (JSON.parse(rawWeekdays || 'null') as number[] | null)
-            : null,
-        practitioner.working_days_per_week ?? 4,
-      )
-      const elapsedRatio = workingDayRatio(
-        new Date(year, 0, 1),
-        new Date(year + 1, 0, 1),
-        new Date(now.getFullYear(), now.getMonth(), now.getDate()),
-        weekdays,
-      )
-      // Plancher à ~2 semaines : en tout début d'année, le ratio tendrait vers
-      // zéro et ferait exploser la projection.
-      annualisationFactor = 1 / Math.max(elapsedRatio, 14 / 365)
-    }
-
     const annualisedRevenue = revenue * annualisationFactor
-
-    // Mode simplifié : les montants saisis sont déjà annuels. Mode détaillé :
-    // les charges constatées sur la période sont projetées au même rythme que
-    // les recettes.
-    const expenseFactor = settings.inputMode === 'simple' ? 1 : annualisationFactor
-    const annualisedExpenses: ExpenseTotals = {
-      deductibleHt: expenses.deductibleHt * expenseFactor,
-      deductibleVat: expenses.deductibleVat * expenseFactor,
-      paidTtc: expenses.paidTtc * expenseFactor,
-      flatAllowances: expenses.flatAllowances * expenseFactor,
-      // Dotations et acquisitions sont datées : déjà annuelles, jamais projetées.
-      depreciation: expenses.depreciation,
-      assetPurchases: expenses.assetPurchases,
-      byCategory: Object.fromEntries(
-        Object.entries(expenses.byCategory).map(([key, value]) => [
-          key,
-          value * expenseFactor,
-        ]),
-      ),
-    }
 
     // Rétrocessions perçues des collaborateurs du poste (mois clôturés),
     // projetées sur l'année au même rythme que les recettes.
@@ -357,7 +370,7 @@ export async function GET(request: Request) {
       year,
       settings,
       revenue: annualisedRevenue,
-      expenses: annualisedExpenses,
+      expenses,
       monthsElapsed: 12,
       retrocessionIncome,
     })
@@ -427,7 +440,7 @@ export async function GET(request: Request) {
         setup,
         // Entrées résolues, pour rejouer la simulation côté client sans
         // aller-retour serveur (mode comparaison).
-        expenses: annualisedExpenses,
+        expenses,
         practice: {
           // Panier moyen constaté, à défaut le tarif de référence d'Objectifs.
           averagePrice:

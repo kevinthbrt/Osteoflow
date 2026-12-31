@@ -374,6 +374,10 @@ export default function StatisticsPage() {
             .sort((a, b) => a.year - b.year),
         })
 
+        // Moyenne par facture : avant d'ajouter les saisies manuelles, qui
+        // n'ont pas de facture en face et gonfleraient le résultat.
+        const invoicedRevenue = totalRevenue
+
         // Fetch manual revenue entries and add them to monthlyRevenue
         if (practitionerId) {
           const startYear = new Date(startDate).getFullYear()
@@ -404,7 +408,7 @@ export default function StatisticsPage() {
         setRevenueStats({
           total: totalRevenue,
           count: invoiceCount,
-          average: invoiceCount > 0 ? Number((totalRevenue / invoiceCount).toFixed(2)) : 0,
+          average: invoiceCount > 0 ? Number((invoicedRevenue / invoiceCount).toFixed(2)) : 0,
           by_month: Object.values(monthlyRevenue).sort((a, b) => a.year - b.year || a.month - b.month),
           by_payment_method: Object.entries(paymentMethods).map(([method, total]) => ({ method, total })),
         })

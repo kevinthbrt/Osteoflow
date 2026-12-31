@@ -29,6 +29,14 @@ export async function GET() {
       average_consultation_price: practitioner.average_consultation_price ?? null,
     }
 
+    // Fige l'objectif en vigueur pour l'année en cours : le modifier l'an
+    // prochain n'effacera pas celui-ci.
+    if ((settings.annual_revenue_objective ?? 0) > 0) {
+      getDatabase()
+        .prepare('INSERT OR IGNORE INTO annual_objectives (practitioner_id, year, amount) VALUES (?, ?, ?)')
+        .run(practitioner.id, new Date().getFullYear(), settings.annual_revenue_objective)
+    }
+
     // Computed objectives
     const workingWeeks = 52 - (settings.vacation_weeks_per_year ?? 5)
     const workingDays = workingWeeks * (settings.working_days_per_week ?? 4)
@@ -198,6 +206,22 @@ export async function PUT(request: Request) {
       .eq('id', practitioner.id)
 
     if (error) throw error
+
+    const { getDatabase } = await import('@/lib/database/connection')
+    const year = new Date().getFullYear()
+    if (annual_revenue_objective > 0) {
+      getDatabase()
+        .prepare(`
+          INSERT INTO annual_objectives (practitioner_id, year, amount) VALUES (?, ?, ?)
+          ON CONFLICT(practitioner_id, year)
+          DO UPDATE SET amount = excluded.amount, updated_at = datetime('now')
+        `)
+        .run(practitioner.id, year, annual_revenue_objective)
+    } else {
+      getDatabase()
+        .prepare('DELETE FROM annual_objectives WHERE practitioner_id = ? AND year = ?')
+        .run(practitioner.id, year)
+    }
 
     return NextResponse.json({ success: true })
   } catch (error) {
