@@ -50,7 +50,7 @@ import {
   TrendingDown,
   Info,
 } from 'lucide-react'
-import { formatDate, formatCurrency } from '@/lib/utils'
+import { formatDate, formatCurrency, toLocalDateOnly } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
 import {
   EXPENSE_CATEGORIES,
@@ -88,9 +88,11 @@ interface FormState {
   notes: string
 }
 
-function emptyForm(): FormState {
+/** Une charge ajoutée en consultant une année passée est datée de cette année. */
+function emptyForm(year: number): FormState {
+  const now = new Date()
   return {
-    expense_date: new Date().toISOString().split('T')[0],
+    expense_date: year === now.getFullYear() ? toLocalDateOnly(now) : `${year}-12-31`,
     label: '',
     category: 'autre',
     amount_ht: '',
@@ -116,7 +118,7 @@ export default function ExpensesTab({
   const [showDialog, setShowDialog] = useState(false)
   const [editing, setEditing] = useState<ExpenseRow | null>(null)
   const [deleting, setDeleting] = useState<ExpenseRow | null>(null)
-  const [form, setForm] = useState<FormState>(emptyForm)
+  const [form, setForm] = useState<FormState>(() => emptyForm(year))
   const { toast } = useToast()
   const isSimpleMode = finance.form.input_mode === 'simple'
 
@@ -170,7 +172,7 @@ export default function ExpensesTab({
 
   const openCreate = () => {
     setEditing(null)
-    setForm(emptyForm())
+    setForm(emptyForm(year))
     setShowDialog(true)
   }
 
@@ -543,6 +545,11 @@ export default function ExpensesTab({
                 </Select>
               </div>
             </div>
+            <p className="text-xs text-muted-foreground">
+              La récurrence sert à estimer votre année : une charge mensuelle ou
+              trimestrielle est projetée jusqu’en décembre, une charge annuelle ou
+              ponctuelle compte une seule fois.
+            </p>
 
             <div className="space-y-2">
               <Label>Libellé</Label>

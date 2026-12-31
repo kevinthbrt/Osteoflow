@@ -31,6 +31,8 @@ import {
   Download,
   UserPlus,
 } from 'lucide-react'
+import Link from 'next/link'
+import { recapYearFor } from '@/lib/recap/year-recap'
 import { formatCurrency } from '@/lib/utils'
 import { referralStatLabel, UNKNOWN_SOURCE_LABEL } from '@/lib/patients/referral-sources'
 import { getCurrencySymbol } from '@/lib/utils/currency'
@@ -374,6 +376,10 @@ export default function StatisticsPage() {
             .sort((a, b) => a.year - b.year),
         })
 
+        // Moyenne par facture : avant d'ajouter les saisies manuelles, qui
+        // n'ont pas de facture en face et gonfleraient le résultat.
+        const invoicedRevenue = totalRevenue
+
         // Fetch manual revenue entries and add them to monthlyRevenue
         if (practitionerId) {
           const startYear = new Date(startDate).getFullYear()
@@ -404,7 +410,7 @@ export default function StatisticsPage() {
         setRevenueStats({
           total: totalRevenue,
           count: invoiceCount,
-          average: invoiceCount > 0 ? Number((totalRevenue / invoiceCount).toFixed(2)) : 0,
+          average: invoiceCount > 0 ? Number((invoicedRevenue / invoiceCount).toFixed(2)) : 0,
           by_month: Object.values(monthlyRevenue).sort((a, b) => a.year - b.year || a.month - b.month),
           by_payment_method: Object.entries(paymentMethods).map(([method, total]) => ({ method, total })),
         })
@@ -477,6 +483,9 @@ export default function StatisticsPage() {
           </p>
         </div>
         <div className="flex gap-2">
+          <Button size="sm" asChild>
+            <Link href="/recap">Mon année {recapYearFor(new Date())}</Link>
+          </Button>
           <Button variant="outline" size="sm" onClick={exportCSV}>
             <Download className="h-4 w-4 mr-2" />
             Exporter

@@ -5,6 +5,7 @@
  */
 
 import { randomUUID } from 'crypto'
+import type BetterSqlite3 from 'better-sqlite3'
 
 export const SCHEMA_SQL = `
 -- Practitioners (replaces auth.users + practitioners)
@@ -1107,6 +1108,8 @@ export function runMigrations(db: { exec: (sql: string) => void; pragma: (sql: s
   `)
   db.exec('CREATE INDEX IF NOT EXISTS idx_fixed_assets_cabinet ON fixed_assets(cabinet_id, service_date);')
 
+  migrateAnnualObjectives(db as unknown as BetterSqlite3.Database)
+
   // Canaux d'acquisition personnalisés (« Recommandé par » sur la fiche
   // patient). Les canaux par défaut restent codés en dur côté application,
   // seuls ceux créés par le praticien sont stockés ici.
@@ -1174,6 +1177,35 @@ export const RETROCESSION_SQL = `
   );
   CREATE INDEX IF NOT EXISTS idx_retrocession_titular ON retrocession_statements(titular_id, year);
 `
+
+/**
+ * Objectif de chiffre d'affaires année par année. `practitioners` ne garde que
+ * l'objectif en vigueur : le modifier en janvier effaçait celui de l'année
+ * écoulée. À la création de la table, l'objectif en vigueur est repris pour
+ * chaque année depuis 2026 où le profil existait.
+ */
+export function migrateAnnualObjectives(db: BetterSqlite3.Database, currentYear = new Date().getFullYear()) {
+  const exists = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'annual_objectives'")
+    .get()
+  if (exists) return
+  db.exec(`
+    CREATE TABLE annual_objectives (
+      practitioner_id TEXT NOT NULL REFERENCES practitioners(id) ON DELETE CASCADE,
+      year INTEGER NOT NULL,
+      amount REAL NOT NULL,
+      updated_at TEXT DEFAULT (datetime('now')),
+      PRIMARY KEY (practitioner_id, year)
+    );
+  `)
+  const insert = db.prepare(`
+    INSERT INTO annual_objectives (practitioner_id, year, amount)
+    SELECT id, @year, annual_revenue_objective FROM practitioners
+    WHERE annual_revenue_objective > 0
+      AND CAST(strftime('%Y', COALESCE(created_at, 'now')) AS INTEGER) <= @year
+  `)
+  for (let year = 2026; year <= currentYear; year++) insert.run({ year })
+}
 
 export const IMPORT_LINKS_SQL = `
   CREATE TABLE IF NOT EXISTS import_links (

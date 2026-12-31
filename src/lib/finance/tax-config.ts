@@ -241,7 +241,8 @@ export const TAX_CONFIG_2026: TaxYearConfig = {
   microBnc: {
     abattementRate: 0.34,
     abattementMin: 305,
-    revenueCeiling: 77700,
+    // Plafond 2026 : entreprendre.service-public.gouv.fr/vosdroits/F23267
+    revenueCeiling: 83600,
     socialRateSsi: 0.256,
     socialRateCipav: 0.232,
     cfpRate: 0.002,

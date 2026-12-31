@@ -806,7 +806,7 @@ export default function CompensationTab({
                     ? 'Montants annuels du mode simplifié'
                     : context.expenseCount === 0
                       ? 'Aucune charge saisie : l’estimation est optimiste'
-                      : `${context.expenseCount} charge${context.expenseCount > 1 ? 's' : ''} saisie${context.expenseCount > 1 ? 's' : ''}, projetées sur l’année`
+                      : `${context.expenseCount} charge${context.expenseCount > 1 ? 's' : ''} saisie${context.expenseCount > 1 ? 's' : ''}${year === new Date().getFullYear() ? ', projetées selon leur récurrence' : ''}`
                 }
               />
               {simulation.assetPurchases > 0 && (
