@@ -2,6 +2,7 @@
 
 import { BanniereNoel } from '@/components/noel/noel'
 import { RecapBanner } from '@/components/recap/recap-banner'
+import { NewYearDialog } from '@/components/recap/new-year-dialog'
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
@@ -192,17 +193,21 @@ export function Dashboard({ practitioner, practitionerEmail, stats, unpaidInvoic
     }
   }, [])
 
+  const loadObjectives = () => {
+    fetch('/api/objectives', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setObjectives)
+      .catch(() => setObjectives(null))
+      .finally(() => setObjectivesLoading(false))
+  }
+
   // Données partagées par le bandeau des chiffres et les widgets
   useEffect(() => {
     fetch('/api/dashboard/insights', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then(setInsights)
       .catch(() => setInsights(null))
-    fetch('/api/objectives', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then(setObjectives)
-      .catch(() => setObjectives(null))
-      .finally(() => setObjectivesLoading(false))
+    loadObjectives()
     fetch('/api/messages/relaunch/candidates?months=3')
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => setRelaunchCount(json ? (json.notSeen || []).length : null))
@@ -409,6 +414,7 @@ export function Dashboard({ practitioner, practitionerEmail, stats, unpaidInvoic
       />
 
       <RecapBanner />
+      <NewYearDialog practitionerId={practitioner.id} onObjectiveSaved={loadObjectives} />
 
       <DashboardHero firstName={practitioner.first_name} plan={plan} editing={editing} onOrganize={startEditing} />
 

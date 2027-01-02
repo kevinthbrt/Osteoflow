@@ -24,6 +24,7 @@ export const changelog: ChangelogEntry[] = [
     title: 'Comparez avec l’année précédente',
     changes: [
       { type: 'feature', text: "Objectifs et Comptabilité, « Recettes » : votre chiffre d’affaires face à l’année précédente, à la même période. Le graphique mensuel d’Objectifs et le bloc « Objectif » du tableau de bord montrent aussi l’an dernier en gris, et « Recettes » compare le nombre de consultations et le panier moyen." },
+      { type: 'feature', text: "Nouvelle année : à l’accueil, en janvier, une fenêtre vous mène à votre bilan 2026 et vous laisse fixer votre objectif 2027 en un instant." },
       { type: 'feature', text: "« Compléter 2026 » : saisissez le chiffre d’affaires des mois réalisés hors du logiciel, ou 0 si vous étiez fermé. Un mois sans facture ni correction est signalé et laissé hors du calcul, pour ne pas fausser l’écart. Une correction est comptée au prorata des jours travaillés quand le mois n’est pas entier." },
       { type: 'fix', text: "Restaurer une sauvegarde fonctionne de nouveau : l’opération échouait, quel que soit le fichier choisi. Vos sauvegardes, elles, étaient bonnes. Redémarrez l’application une fois la restauration terminée." },
       { type: 'fix', text: "Messagerie : l’envoi d’un email avec une pièce jointe fonctionne de nouveau." },
