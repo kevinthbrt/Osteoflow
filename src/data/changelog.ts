@@ -19,6 +19,17 @@ export interface ChangelogEntry {
  */
 export const changelog: ChangelogEntry[] = [
   {
+    version: '1.28.1',
+    date: '2027-01-02',
+    title: 'Restauration et pièces jointes réparées',
+    changes: [
+      { type: 'fix', text: "Restaurer une sauvegarde fonctionne de nouveau : l’opération échouait, quel que soit le fichier choisi. Vos sauvegardes, elles, étaient bonnes. Redémarrez l’application une fois la restauration terminée." },
+      { type: 'fix', text: "Messagerie : l’envoi d’un email avec une pièce jointe fonctionne de nouveau." },
+      { type: 'fix', text: "L’import d’un export OsteoTools lit de nouveau l’archive envoyée." },
+      { type: 'improvement', text: "Avant une restauration, la copie de secours de votre base actuelle inclut aussi vos toutes dernières saisies." },
+    ],
+  },
+  {
     version: '1.28.0',
     date: '2026-12-31',
     title: 'Votre année 2026, et cap sur 2027',
