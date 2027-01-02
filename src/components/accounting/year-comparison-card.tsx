@@ -14,10 +14,10 @@ const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet'
 
 export interface PreviousYear {
   year: number
-  months: Array<{ month: number; invoiced: number; total: number; recorded: boolean; ownManual: number | null }>
+  months: Array<{ month: number; invoiced: number; total: number; recorded: boolean; partial: boolean; ownManual: number | null }>
 }
 
-interface ComparisonData {
+export interface ComparisonData {
   comparison: YearComparison | null
   previousYear: PreviousYear
 }
@@ -53,7 +53,7 @@ function listMonths(refs: MonthRef[]): string {
     .join(', ')
 }
 
-const formatPct = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(0).replace('-0', '0')} %`
+export const formatPct = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(0).replace('-0', '0')} %`
 
 function Delta({ label, value }: { label: string; value: number | null }) {
   if (value === null) return null
@@ -222,7 +222,7 @@ function PreviousYearDialog({ previousYear, onClose, onSaved }: { previousYear: 
             <div key={m.month} className="grid grid-cols-[1fr_7rem_7rem] items-center gap-3 text-sm">
               <label htmlFor={`prev-${m.month}`} className="capitalize">
                 {MONTHS[i]}
-                {!m.recorded && <span className="ml-2 text-xs normal-case text-amber-600 dark:text-amber-400">à compléter</span>}
+                {(!m.recorded || m.partial) && <span className="ml-2 text-xs normal-case text-amber-600 dark:text-amber-400">à compléter</span>}
               </label>
               <span className="text-right tabular-nums text-muted-foreground">{m.invoiced !== 0 ? formatCurrency(m.invoiced) : 'aucun'}</span>
               <Input

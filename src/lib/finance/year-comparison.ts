@@ -75,6 +75,25 @@ function coverage(year: number, month: number, start: string, end: string, weekd
   return allTotal > 0 ? allCovered / allTotal : 0
 }
 
+/** Mois des débuts dans le logiciel : commencé en cours de route, donc incomplet. */
+export function isStartingMonth(ref: MonthRef, firstActivity: string | null): boolean {
+  return !!firstActivity && firstActivity.startsWith(`${ref.year}-${pad(ref.month)}`) && parts(firstActivity)[2] > 7
+}
+
+/**
+ * Cumul de fin de mois, arrêté au premier mois inconnu ou incomplet : au-delà,
+ * la courbe paraîtrait trop basse.
+ */
+export function cumulativeUntilGap(months: Array<{ total: number; recorded: boolean; partial: boolean }>): number[] {
+  const out: number[] = []
+  let sum = 0
+  for (const m of months) {
+    if (!m.recorded || m.partial) break
+    out.push((sum += m.total))
+  }
+  return out
+}
+
 const pct = (now: number, before: number) => (before > 0 ? ((now - before) / before) * 100 : null)
 
 export function compareWithPreviousYear(input: {
@@ -135,9 +154,7 @@ export function compareWithPreviousYear(input: {
     const before = side(prevRef, prevStart, prevEnd)
 
     const missingBefore = !before.recorded
-    const partialBefore =
-      !missingBefore && !before.hasManual && !!firstActivity &&
-      firstActivity.startsWith(`${y - 1}-${pad(m)}`) && parts(firstActivity)[2] > 7
+    const partialBefore = !missingBefore && !before.hasManual && isStartingMonth(prevRef, firstActivity)
     // Le mois en cours peut légitimement être encore vide.
     const missingNow = !now.recorded && `${y}-${pad(m)}` !== thisMonth
 

@@ -6,6 +6,8 @@ import { CalendarDays, Settings, Sun, Target } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getCurrencyCode } from '@/lib/utils/currency'
 import type { ObjectivesData, PeriodProgress, Progress } from '@/lib/dashboard/objectives'
+import { cumulativeUntilGap } from '@/lib/finance/year-comparison'
+import { formatPct, useYearComparison, type ComparisonData, type PreviousYear } from '@/components/accounting/year-comparison-card'
 import { CardHeading, DashCard } from './dash-ui'
 
 /**
@@ -78,7 +80,7 @@ function Gauge({ pct }: { pct: number }) {
 }
 
 /** Courbe du CA cumulé, ou barres par mois, avec info-bulle au survol */
-function YearChart({ data, mode, annual, progress }: { data: ObjectivesData; mode: 'cumul' | 'mois'; annual: number; progress: Progress }) {
+function YearChart({ data, mode, annual, progress, previousYear }: { data: ObjectivesData; mode: 'cumul' | 'mois'; annual: number; progress: Progress; previousYear?: PreviousYear }) {
   const [hover, setHover] = useState<number | null>(null)
   const now = new Date()
   const m = now.getMonth()
@@ -98,10 +100,13 @@ function YearChart({ data, mode, annual, progress }: { data: ObjectivesData; mod
     cum.push([i === m ? i + fraction : i + 1, acc])
   }
   const projection = progress.projection
+  // L'an dernier : barres grises par mois, courbe du cumul jusqu'au premier mois inconnu.
+  const before = previousYear?.months.some((b) => b.total > 0) ? previousYear : undefined
+  const beforeCum = before ? cumulativeUntilGap(before.months) : []
   const monthlyObjective = annual / 12
   const maxV = mode === 'cumul'
-    ? Math.max(annual, projection ?? 0, acc) * 1.08
-    : Math.max(monthlyObjective, ...monthly) * 1.15
+    ? Math.max(annual, projection ?? 0, acc, ...beforeCum) * 1.08
+    : Math.max(monthlyObjective, ...monthly, ...(before?.months.map((b) => b.total) ?? [])) * 1.15
   const step = niceStep(maxV / 4)
   const top = Math.ceil(maxV / step) * step
   const X = (v: number) => L + (v / 12) * (W - L - R)
@@ -122,7 +127,7 @@ function YearChart({ data, mode, annual, progress }: { data: ObjectivesData; mod
     const box = e.currentTarget.ownerSVGElement!.getBoundingClientRect()
     const x = ((e.clientX - box.left) / box.width) * W
     const i = Math.floor(((x - L) / (W - L - R)) * 12)
-    setHover(i >= 0 && i <= m ? i : null)
+    setHover(i >= 0 && i <= (before ? 11 : m) ? i : null)
   }
 
   const tip = hover !== null && (
@@ -131,8 +136,18 @@ function YearChart({ data, mode, annual, progress }: { data: ObjectivesData; mod
       style={{ left: `${(Math.min(X(hover + 1) + 10, W - 180) / W) * 100}%`, top: 8 }}
     >
       <p className="font-semibold first-letter:uppercase">{monthLabel.format(new Date(now.getFullYear(), hover, 1))}{hover === m ? ' (en cours)' : ''}</p>
-      <p>Ce mois : <b className="tabular-nums">{euros(monthly[hover])}</b> <span className="text-slate-400">/ {euros(monthlyObjective)}</span></p>
-      <p>Cumul : <b className="tabular-nums">{euros(cum[hover + 1][1])}</b> <span className="text-slate-400">/ {euros(annual * (cum[hover + 1][0] / 12))}</span></p>
+      {hover <= m && (
+        <>
+          <p>Ce mois : <b className="tabular-nums">{euros(monthly[hover])}</b> <span className="text-slate-400">/ {euros(monthlyObjective)}</span></p>
+          <p>Cumul : <b className="tabular-nums">{euros(cum[hover + 1][1])}</b> <span className="text-slate-400">/ {euros(annual * (cum[hover + 1][0] / 12))}</span></p>
+        </>
+      )}
+      {before && (
+        <p>
+          {before.year}, mois entier : {before.months[hover].recorded ? <b className="tabular-nums">{euros(before.months[hover].total)}</b> : 'non renseigné'}
+          {before.months[hover].partial && ' (incomplet)'}
+        </p>
+      )}
     </div>
   )
 
@@ -144,11 +159,13 @@ function YearChart({ data, mode, annual, progress }: { data: ObjectivesData; mod
             <span className="inline-flex items-center gap-1.5"><svg width="22" height="8"><line x1="0" x2="22" y1="4" y2="4" stroke="#2563eb" strokeWidth="3" /></svg>Réalisé</span>
             <span className="inline-flex items-center gap-1.5"><svg width="22" height="8"><line x1="0" x2="22" y1="4" y2="4" stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="5 5" /></svg>Rythme de l’objectif</span>
             {projection !== null && <span className="inline-flex items-center gap-1.5"><svg width="22" height="8"><line x1="0" x2="22" y1="4" y2="4" stroke="#2563eb" strokeWidth="2" strokeDasharray="3 4" opacity=".6" /></svg>Projection</span>}
+            {before && beforeCum.length > 0 && <span className="inline-flex items-center gap-1.5"><svg width="22" height="8"><line x1="0" x2="22" y1="4" y2="4" stroke="#94a3b8" strokeWidth="2" /></svg>{before.year}</span>}
           </>
         ) : (
           <>
             <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-blue-600" />CA du mois</span>
             <span className="inline-flex items-center gap-1.5"><svg width="22" height="8"><line x1="0" x2="22" y1="4" y2="4" stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="5 5" /></svg>Objectif mensuel</span>
+            {before && <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-slate-400/50" />{before.year}</span>}
           </>
         )}
       </div>
@@ -172,6 +189,9 @@ function YearChart({ data, mode, annual, progress }: { data: ObjectivesData; mod
         {hover !== null && <rect x={X(hover)} y={T} width={X(hover + 1) - X(hover)} height={Y(0) - T} rx="6" className="fill-muted" opacity="0.7" />}
         {mode === 'cumul' ? (
           <>
+            {beforeCum.length > 0 && (
+              <path d={`M${X(0)} ${Y(0)} ${beforeCum.map((v, i) => `L${X(i + 1)} ${Y(v)}`).join(' ')}`} fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinejoin="round" />
+            )}
             <path d={`${path} L${X(last[0])} ${Y(0)} L${X(0)} ${Y(0)} Z`} fill="url(#obj-area)" />
             <line x1={X(0)} y1={Y(0)} x2={X(12)} y2={Y(annual)} stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="5 5" />
             {projection !== null && <path d={`M${X(last[0])} ${Y(last[1])} L${X(12)} ${Y(projection)}`} stroke="#2563eb" strokeWidth="2" strokeDasharray="3 4" fill="none" opacity="0.6" />}
@@ -184,6 +204,11 @@ function YearChart({ data, mode, annual, progress }: { data: ObjectivesData; mod
           </>
         ) : (
           <>
+            {before?.months.map((b, i) =>
+              b.total > 0 ? (
+                <path key={i} d={barPath(X(i + 0.5) - barW / 2 - 7, Y(b.total), barW, Y(0) - Y(b.total))} fill="#94a3b8" opacity="0.45" />
+              ) : null
+            )}
             {monthly.map((v, i) =>
               i <= m && v > 0 ? (
                 <path
@@ -215,10 +240,40 @@ function niceStep(raw: number) {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * pow
 }
 
+/** Écart avec l'an dernier à la même date. Le détail et la saisie sont dans Objectifs. */
+function YearComparisonLine({ data }: { data: ComparisonData | null }) {
+  const comparison = data?.comparison
+  if (!data || !comparison) return null
+  const { year } = data.previousYear
+  const incomplete = comparison.missingPrevious.length + comparison.partialPrevious.length > 0
+    ? year
+    : comparison.missingCurrent.length > 0 ? year + 1 : null
+  if (incomplete) {
+    return (
+      <p className="mt-2 text-xs text-muted-foreground">
+        {incomplete} incomplet : <Link href="/objectives" className="font-medium text-primary hover:underline">compléter pour comparer</Link>
+      </p>
+    )
+  }
+  if (comparison.revenuePct === null) return null
+  return (
+    <p className="mt-2 text-xs text-muted-foreground">
+      <b className={comparison.revenuePct >= 0 ? 'text-green-700 dark:text-green-400' : 'text-amber-700 dark:text-amber-400'}>{formatPct(comparison.revenuePct)}</b>{' '}
+      par rapport à {year} à la même date{comparison.estimated.length > 0 && ' (estimation)'}
+    </p>
+  )
+}
+
 export function ObjectivesPanel({ data, progress, loading, compact }: { data: ObjectivesData | null; progress: Progress | null; loading: boolean; compact?: boolean }) {
   const [mode, setMode] = useState<'cumul' | 'mois'>('cumul')
   const now = new Date()
   const annual = data?.settings.annual_revenue_objective ?? 0
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const { data: yearComparison } = useYearComparison(
+    `${now.getFullYear()}-01-01`,
+    `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+    'payments', !!progress, data
+  )
 
   return (
     <DashCard className="h-full pb-5" aria-labelledby="objectives-title">
@@ -286,6 +341,7 @@ export function ObjectivesPanel({ data, progress, loading, compact }: { data: Ob
                   Projection au 31 décembre : <b className="text-foreground">{euros(progress.projection)}</b>
                 </p>
               )}
+              <YearComparisonLine data={yearComparison} />
               {data?.retrocession && (
                 <p className="mt-2 text-xs text-muted-foreground">
                   Après rétrocession ({data.retrocession.rate} %), il vous reste{' '}
@@ -293,7 +349,7 @@ export function ObjectivesPanel({ data, progress, loading, compact }: { data: Ob
                 </p>
               )}
             </div>
-            {!compact && <YearChart data={data} mode={mode} annual={annual} progress={progress} />}
+            {!compact && <YearChart data={data} mode={mode} annual={annual} progress={progress} previousYear={yearComparison?.previousYear} />}
           </div>
         </>
       )}

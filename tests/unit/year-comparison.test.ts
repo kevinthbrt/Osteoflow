@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareWithPreviousYear, oneYearBefore, type DayRevenue, type ManualRevenue } from '@/lib/finance/year-comparison'
+import { compareWithPreviousYear, cumulativeUntilGap, oneYearBefore, type DayRevenue, type ManualRevenue } from '@/lib/finance/year-comparison'
 
 const day = (date: string, amount: number, count = 1): DayRevenue => ({ date, amount, count })
 const run = (o: { start?: string; end?: string; today?: string; days?: DayRevenue[]; manual?: ManualRevenue[]; first?: string | null }) =>
@@ -89,5 +89,11 @@ describe('comparaison avec l’année précédente', () => {
   it('gère les années bissextiles', () => {
     expect(oneYearBefore('2028-02-29')).toBe('2027-02-28')
     expect(oneYearBefore('2029-02-28', true)).toBe('2028-02-29')
+  })
+
+  it('arrête la courbe du cumul au premier mois inconnu ou incomplet', () => {
+    const m = (total: number, recorded = true, partial = false) => ({ total, recorded, partial })
+    expect(cumulativeUntilGap([m(100), m(0), m(50), m(0, false), m(80)])).toEqual([100, 100, 150])
+    expect(cumulativeUntilGap([m(40, true, true), m(100)])).toEqual([])
   })
 })

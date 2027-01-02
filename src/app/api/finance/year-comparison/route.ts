@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { compareWithPreviousYear, type DayRevenue, type ManualRevenue } from '@/lib/finance/year-comparison'
+import { compareWithPreviousYear, isStartingMonth, type DayRevenue, type ManualRevenue } from '@/lib/finance/year-comparison'
 import { resolveWorkingWeekdays } from '@/lib/utils/working-days'
 
 export const dynamic = 'force-dynamic'
@@ -91,6 +91,7 @@ export async function GET(request: Request) {
         invoiced,
         total: invoiced + entries.reduce((s, e) => s + e.amount, 0),
         recorded: rows.length > 0 || entries.length > 0,
+        partial: entries.length === 0 && isStartingMonth({ year: previousYear, month }, first.date),
         ownManual: entries.find((e) => e.practitioner_id === practitioner.id)?.amount ?? null,
       }
     })
