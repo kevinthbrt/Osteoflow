@@ -29,6 +29,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', text: "Messagerie : l’envoi d’un email avec une pièce jointe fonctionne de nouveau." },
       { type: 'fix', text: "L’import d’un export OsteoTools lit de nouveau l’archive envoyée." },
       { type: 'improvement', text: "Avant une restauration, la copie de secours de votre base actuelle inclut aussi vos toutes dernières saisies." },
+      { type: 'fix', text: "Fenêtre « Quoi de neuf ? » : le bouton « Compris » ne dépasse plus du cadre." },
     ],
   },
   {

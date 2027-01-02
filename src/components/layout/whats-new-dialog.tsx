@@ -63,7 +63,7 @@ export function WhatsNewDialog() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-w-md flex flex-col max-h-[85vh]">
+      <DialogContent className="max-w-lg flex flex-col max-h-[85vh]">
         <DialogHeader className="shrink-0">
           <DialogTitle className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center">
@@ -82,7 +82,7 @@ export function WhatsNewDialog() {
             const Icon = config.icon
             return (
               <div key={i} className="flex items-start gap-3">
-                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold shrink-0 mt-0.5 ${config.className}`}>
+                <span className={`inline-flex w-24 items-center justify-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold shrink-0 mt-0.5 ${config.className}`}>
                   <Icon className="h-3 w-3" />
                   {config.label}
                 </span>
@@ -92,14 +92,14 @@ export function WhatsNewDialog() {
           })}
         </div>
 
-        <DialogFooter className="flex-row justify-between sm:justify-between shrink-0">
+        <DialogFooter className="flex-row flex-wrap justify-between gap-2 sm:justify-between sm:space-x-0 shrink-0">
           <Button variant="ghost" size="sm" asChild>
             <Link href="/changelog" onClick={() => setOpen(false)}>
               Voir tout le changelog
               <ArrowRight className="ml-1 h-3.5 w-3.5" />
             </Link>
           </Button>
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2">
             <Button variant="outline" size="sm" asChild>
               <Link href={TUTORIALS.all} onClick={() => setOpen(false)}>Voir les tutoriels en vidéo</Link>
             </Button>
