@@ -2659,9 +2659,11 @@ function BackupRestoreSettings() {
     }
     setIsRestoring(true)
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-      const res = await fetch('/api/settings/database/restore', { method: 'POST', headers: await localApiHeaders(), body: formData })
+      const res = await fetch('/api/settings/database/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream', ...(await localApiHeaders()) },
+        body: file,
+      })
       const data = await res.json()
       if (!res.ok) {
         toast({ variant: 'destructive', title: 'Erreur', description: data.error })
@@ -2727,7 +2729,7 @@ function BackupRestoreSettings() {
           </div>
         </div>
         <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 rounded-lg text-xs text-amber-800 dark:text-amber-200 space-y-1">
-          <p>⚠️ La restauration remplace toutes les données actuelles. L&apos;application redémarre après la restauration.</p>
+          <p>⚠️ La restauration remplace toutes les données actuelles. Redémarrez l&apos;application après la restauration.</p>
           <p>🔒 Pour la confidentialité des données patients, ne déposez jamais votre sauvegarde sur un cloud (Google Drive, iCloud, Dropbox…). Utilisez un disque externe ou une clé USB.</p>
         </div>
       </CardContent>

@@ -10,6 +10,7 @@
  * règlement. `action=import` : écriture réelle, en une seule transaction.
  */
 
+import { readFormData } from '@/lib/read-form-data'
 import { NextResponse } from 'next/server'
 import path from 'path'
 import { checkLocalApiToken } from '@/lib/local-api-auth'
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
 
   let form: FormData
   try {
-    form = await request.formData()
+    form = await readFormData(request)
   } catch {
     return NextResponse.json({ error: 'Envoi illisible.' }, { status: 400 })
   }

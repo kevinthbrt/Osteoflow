@@ -10,6 +10,7 @@ import { Loader2, Target, Settings, Users, Euro, Check, Pencil, X, TrendingUp, T
 import { useToast } from '@/hooks/use-toast'
 import { resolveWorkingWeekdays, workingDayRatio } from '@/lib/utils/working-days'
 import { getCurrencyCode, getCurrencySymbol } from '@/lib/utils/currency'
+import { useYearComparison, YearComparisonCard, type PreviousYear } from '@/components/accounting/year-comparison-card'
 
 const MONTHS_FR = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre']
 
@@ -413,6 +414,7 @@ interface MonthlyBarChartProps {
   breakdown: ObjectivesData['revenue']['monthly_breakdown']
   monthlyObjective: number
   currentMonth: number
+  previousYear?: PreviousYear
 }
 
 /**
@@ -420,15 +422,20 @@ interface MonthlyBarChartProps {
  * Ligne de référence pointillée = objectif mensuel. Mois en cours mis en
  * valeur, mois futurs estompés.
  */
-function MonthlyBarChart({ breakdown, monthlyObjective, currentMonth }: MonthlyBarChartProps) {
-  const maxVal = Math.max(monthlyObjective, ...breakdown.map((b) => b.total), 1)
+function MonthlyBarChart({ breakdown, monthlyObjective, currentMonth, previousYear }: MonthlyBarChartProps) {
+  const before = (month: number) => previousYear?.months.find((m) => m.month === month)
+  const hasPrevious = !!previousYear?.months.some((m) => m.total > 0)
+  const maxVal = Math.max(monthlyObjective, ...breakdown.map((b) => b.total), ...(hasPrevious ? previousYear!.months.map((m) => m.total) : []), 1)
   const objPct = (monthlyObjective / maxVal) * 100
 
   return (
     <Card>
       <CardHeader className="pb-2">
         <CardTitle className="text-base">Évolution mensuelle</CardTitle>
-        <CardDescription>CA réalisé par mois — la ligne pointillée marque l&apos;objectif mensuel.</CardDescription>
+        <CardDescription>
+          CA réalisé par mois. La ligne pointillée marque l&apos;objectif mensuel
+          {hasPrevious ? `, les barres grises le CA de ${previousYear!.year} (mois entier).` : '.'}
+        </CardDescription>
       </CardHeader>
       <CardContent className="pt-4">
         <div className="relative h-44">
@@ -449,8 +456,20 @@ function MonthlyBarChart({ breakdown, monthlyObjective, currentMonth }: MonthlyB
               const isCurrent = row.month === currentMonth
               const hPct = (row.total / maxVal) * 100
               const reached = row.total >= monthlyObjective && monthlyObjective > 0
+              const prev = before(row.month)
+              const prevPct = ((prev?.total ?? 0) / maxVal) * 100
               return (
-                <div key={row.month} className="group relative flex-1 flex flex-col items-center justify-end h-full">
+                <div
+                  key={row.month}
+                  className="group relative flex-1 flex items-end justify-center gap-0.5 h-full"
+                  title={hasPrevious ? `${previousYear!.year} : ${prev?.recorded ? formatEuro(prev.total) : 'non renseigné'}` : undefined}
+                >
+                  {hasPrevious && (
+                    <div
+                      className="w-full max-w-[12px] rounded-t-sm bg-muted-foreground/35"
+                      style={{ height: `${Math.max(prevPct, (prev?.total ?? 0) > 0 ? 2 : 0)}%` }}
+                    />
+                  )}
                   {row.total > 0 && (
                     <span className="absolute -top-0 text-[9px] font-medium text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity tabular-nums whitespace-nowrap">
                       {formatEuro(row.total)}
@@ -571,6 +590,9 @@ export default function ObjectivesPage() {
   const currentYear = new Date().getFullYear()
   const currentMonth = new Date().getMonth() + 1
 
+  const todayStr = `${currentYear}-${String(currentMonth).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`
+  const { data: yearComparison, reload: reloadComparison } = useYearComparison(`${currentYear}-01-01`, todayStr, 'payments', true, data)
+
   const fetchData = useCallback(async () => {
     try {
       const res = await fetch('/api/objectives')
@@ -650,17 +672,23 @@ export default function ObjectivesPage() {
         </Card>
       )}
 
+      {/* Sans objectif, la comparaison reste utile */}
+      {!hasObjective && <YearComparisonCard data={yearComparison} onSaved={reloadComparison} />}
+
       {/* Progress bars */}
       {hasObjective && data && (
         <>
           {/* Carte gradient : KPI + projection + trajectoire annuelle */}
           <AnnualProgressTimeline data={data} year={currentYear} showPatients={showPatients} />
 
+          <YearComparisonCard data={yearComparison} onSaved={reloadComparison} />
+
           {/* Monthly bar chart */}
           <MonthlyBarChart
             breakdown={data.revenue.monthly_breakdown}
             monthlyObjective={data.computed.monthly_objective}
             currentMonth={currentMonth}
+            previousYear={yearComparison?.previousYear}
           />
 
           {/* Summary chips */}
