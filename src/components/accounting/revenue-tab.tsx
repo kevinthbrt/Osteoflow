@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/db/client'
 import RetrocessionCard from '@/components/accounting/retrocession-card'
+import { useYearComparison, YearComparisonCard } from '@/components/accounting/year-comparison-card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -187,6 +188,14 @@ export default function RevenueTab() {
   const [paymentMethod, setPaymentMethod] = useState<string>('all')
   const [sendStartDate, setSendStartDate] = useState<string>('')
   const [sendEndDate, setSendEndDate] = useState<string>('')
+
+  // Un jour ou une semaine se comparent mal (férié, vacances), et une correction
+  // manuelle n'a pas de mode de paiement.
+  const { data: yearComparison, reload: reloadComparison } = useYearComparison(
+    startDate, endDate, 'invoices',
+    period !== 'day' && period !== 'week' && paymentMethod === 'all',
+    manualEntries
+  )
 
   // Set dates based on period
   useEffect(() => {
@@ -751,6 +760,8 @@ export default function RevenueTab() {
           </div>
         </div>
       ) : null}
+
+      <YearComparisonCard data={yearComparison} onSaved={reloadComparison} showConsultations />
 
       <RetrocessionCard />
 

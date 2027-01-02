@@ -19,10 +19,12 @@ export interface ChangelogEntry {
  */
 export const changelog: ChangelogEntry[] = [
   {
-    version: '1.28.1',
+    version: '1.29.0',
     date: '2027-01-02',
-    title: 'Restauration et pièces jointes réparées',
+    title: 'Comparez avec l’année précédente',
     changes: [
+      { type: 'feature', text: "Objectifs et Comptabilité, « Recettes » : votre chiffre d’affaires face à l’année précédente, à la même période. Le graphique mensuel d’Objectifs montre aussi les mois de l’an dernier en gris, et « Recettes » compare le nombre de consultations et le panier moyen." },
+      { type: 'feature', text: "« Compléter 2026 » : saisissez le chiffre d’affaires des mois réalisés hors du logiciel, ou 0 si vous étiez fermé. Un mois sans facture ni correction est signalé et laissé hors du calcul, pour ne pas fausser l’écart. Une correction est comptée au prorata des jours travaillés quand le mois n’est pas entier." },
       { type: 'fix', text: "Restaurer une sauvegarde fonctionne de nouveau : l’opération échouait, quel que soit le fichier choisi. Vos sauvegardes, elles, étaient bonnes. Redémarrez l’application une fois la restauration terminée." },
       { type: 'fix', text: "Messagerie : l’envoi d’un email avec une pièce jointe fonctionne de nouveau." },
       { type: 'fix', text: "L’import d’un export OsteoTools lit de nouveau l’archive envoyée." },
